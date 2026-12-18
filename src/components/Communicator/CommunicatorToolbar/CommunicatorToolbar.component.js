@@ -92,8 +92,7 @@ class CommunicatorToolbar extends React.Component {
   };
 
   boardCaption = (board) => {
-    // Cordova path cannot be absolute
-    if (isPackagedApp() && board.caption && board.caption.search('/') === 0) {
+    if (board.caption && board.caption.startsWith('/')) {
       return `.${board.caption}`;
     } else {
       return board.caption;

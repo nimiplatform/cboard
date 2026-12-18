@@ -22,18 +22,18 @@ import { NAVIGATION_BUTTONS_STYLE_SIDES } from '../Settings/Navigation/Navigatio
 
 const initialState = {
   isConnected: true,
-  isFirstVisit: true,
+  isFirstVisit: false,
   liveHelp: {
-    isRootBoardTourEnabled: true,
-    isUnlockedTourEnabled: true,
-    isSettingsTourEnabled: true,
+    isRootBoardTourEnabled: false,
+    isUnlockedTourEnabled: false,
+    isSettingsTourEnabled: false,
     communicatorTour: {
-      isCommBoardsEnabled: true,
-      isPublicBoardsEnabled: true,
-      isAllMyBoardsEnabled: true
+      isCommBoardsEnabled: false,
+      isPublicBoardsEnabled: false,
+      isAllMyBoardsEnabled: false
     },
-    isAnalyticsTourEnabled: true,
-    isSymbolSearchTourEnabled: true
+    isAnalyticsTourEnabled: false,
+    isSymbolSearchTourEnabled: false
   },
   displaySettings: {
     uiSize: DISPLAY_SIZE_STANDARD,
@@ -63,7 +63,7 @@ const initialState = {
     arasaacActive: false
   },
   userData: {},
-  unauthEditModalDismissed: false
+  unauthEditModalDismissed: true
 };
 
 const getKeysFromApiUserDataResponse = (payload) => {

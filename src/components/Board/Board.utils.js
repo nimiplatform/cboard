@@ -11,8 +11,10 @@ import {
   SCANNING_METHOD_AUTOMATIC
 } from '../Settings/Scanning/Scanning.constants';
 
-const ogv = require('ogv');
-ogv.OGVLoader.base = process.env.PUBLIC_URL + '/ogv';
+import ogv from 'ogv';
+if (ogv?.OGVLoader) {
+  ogv.OGVLoader.base = (process.env.PUBLIC_URL || '.') + '/ogv';
+}
 
 /**
  * Plays audio for a tile with OGV fallback for Safari/iOS.

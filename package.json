@@ -14,8 +14,8 @@
     "text-to-speech"
   ],
   "homepage": "https://app.cboard.io",
-  "private": false,
-  "packageManager": "npm@11.21.3",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
   "license": "GPL-3.0-only",
   "dependencies": {
     "@cospired/i18n-iso-languages": "^2.2.0",
@@ -84,9 +84,16 @@
     "reselect": "5.1.1",
     "shortid": "^2.2.17",
     "swiper": "^6.8.4",
-    "yup": "^0.32.11"
+    "yup": "^0.32.11",
+    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.26.0"
   },
   "devDependencies": {
+    "@vitejs/plugin-react": "^4.5.2",
+    "esbuild": "^0.25.0",
+    "jsdom": "^26.1.0",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.4",
     "@babel/plugin-proposal-private-property-in-object": "^7.21.11",
     "@craco/craco": "^7.1.0",
     "@crowdin/crowdin-api-client": "^1.56.3",
@@ -112,7 +119,9 @@
     "redux-mock-store": "^1.5.5",
     "source-map-explorer": "^2.5.3",
     "sw-precache": "^5.2.1",
-    "typescript": "^4.9.5"
+    "typescript": "^4.9.5",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "jest": {
     "transformIgnorePatterns": [
@@ -139,8 +148,15 @@
   },
   "scripts": {
     "analyze": "source-map-explorer --no-border-checks build/static/js/main.*.js",
-    "start": "craco start",
-    "build": "craco build  --verbose && sw-precache --config=sw-precache-config.js",
+    "start": "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4420 --strictPort",
+    "dev": "nimi-app dev --shell electron",
+    "dev:renderer": "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4420 --strictPort",
+    "dev:web": "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4420 --strictPort",
+    "build": "node node_modules/vite/bin/vite.js build",
+    "build:web": "node node_modules/vite/bin/vite.js build --mode web",
+    "check": "nimi-app check",
+    "sync": "nimi-app sync",
+    "pack": "nimi-app pack",
     "build-cordova-debug": "craco build --verbose --cordova-debug",
     "format": "prettier . --write",
     "format:check": "prettier . --check",
@@ -148,7 +164,9 @@
     "typecheck": "tsc --noEmit",
     "i18n:check": "node scripts/check-messages.js",
     "prepare": "husky",
-    "test": "craco test",
+    "test": "vitest run",
+    "test:app": "vitest run",
+    "test:jest": "craco test",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:debug": "playwright test --debug",
@@ -161,7 +179,8 @@
     "encrypt:prod": "./scripts/encrypt-private.sh prod",
     "translations:pull": "node ./scripts/crowdin-fetch-latest.js",
     "translations:push": "node ./scripts/crowdin-push-changes.js",
-    "test:e2e-browserstack": "browserstack-node-sdk playwright test"
+    "test:e2e-browserstack": "browserstack-node-sdk playwright test",
+    "dev:shell": "nimi-app dev"
   },
   "funding": {
     "type": "opencollective",

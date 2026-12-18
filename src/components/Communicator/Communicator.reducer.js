@@ -22,6 +22,7 @@ import {
   SYNC_COMMUNICATORS
 } from './Communicator.constants';
 import { LOGIN_SUCCESS, LOGOUT } from '../Account/Login/Login.constants';
+import { NIMI_REPLACE_BOARDS } from '../Board/Board.constants';
 import moment from 'moment';
 import { deepCopy } from '../../helpers';
 
@@ -64,6 +65,32 @@ function communicatorReducer(state = initialState, action) {
         ...initialState,
         communicators: deepCopy(defaultCommunicators)
       };
+
+    case NIMI_REPLACE_BOARDS: {
+      const incomingBoardIds = Array.isArray(action.boards)
+        ? action.boards
+            .filter((b) => b && typeof b.id === 'string' && !b.hidden)
+            .map((b) => b.id)
+        : [];
+      const baseCommunicators = deepCopy(defaultCommunicators);
+      if (baseCommunicators.length > 0) {
+        const mergedIds = Array.from(
+          new Set([
+            ...(baseCommunicators[0].boards || []),
+            ...incomingBoardIds
+          ])
+        );
+        baseCommunicators[0] = {
+          ...baseCommunicators[0],
+          boards: mergedIds
+        };
+      }
+      return {
+        ...state,
+        communicators: baseCommunicators,
+        activeCommunicatorId: defaultCommunicatorID
+      };
+    }
 
     case IMPORT_COMMUNICATOR:
       return {

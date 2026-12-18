@@ -14,10 +14,9 @@ import OfflineNotificationModal from '../OfflineNotification';
 import Notifications from '../Notifications';
 import NotFound from '../NotFound';
 import Settings from '../Settings';
-import WelcomeScreen from '../WelcomeScreen';
-import Analytics from '../Analytics';
 import AccessViewer from '../AccessViewer';
 import GazeSwitchProvider from '../../providers/GazeSwitchProvider';
+import NimiStudioDialog from '../../nimi/components/NimiStudioDialog';
 import './App.css';
 import LoginRequiredModal from '../LoggedInFeature/LoginRequiredModal';
 
@@ -69,7 +68,9 @@ export class App extends Component {
             to="/"
           />
           <Route path="/settings" component={Settings} />
-          <Route path="/analytics" component={Analytics} />
+          <Route path="/analytics">
+            <Redirect to="/" />
+          </Route>
           <Route path="/activate/:url" component={Activate} />
           <Route path="/reset/:userid/:url" component={ChangePassword} />
           <Route path="/login/:type/callback" component={OAuthLogin} />
@@ -79,15 +80,10 @@ export class App extends Component {
               <Redirect to={'/settings/language'} />
             </Route>
           )}
-          <Route
-            exact
-            path="/"
-            component={
-              isFirstVisit && !isLogged ? WelcomeScreen : BoardContainer
-            }
-          />
+          <Route exact path="/" component={BoardContainer} />
           <Route component={NotFound} />
         </Switch>
+        <NimiStudioDialog />
         <PremiumRequiredModal />
         <LoginRequiredModal />
         <OfflineNotificationModal />

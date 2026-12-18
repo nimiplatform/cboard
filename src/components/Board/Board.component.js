@@ -23,6 +23,7 @@ import messages from './Board.messages';
 import './Board.css';
 import BoardTour from './BoardTour/BoardTour';
 import ImprovePhraseOutput from './ImprovePhraseOutput';
+import NimiExpandBar from '../../nimi/components/NimiExpandBar';
 import { resolveBoardName } from '../../helpers';
 import { ROW_SCAN_PASSES_BEFORE_RETURN } from './Board.constants';
 
@@ -167,12 +168,9 @@ export class Board extends Component {
   };
 
   handleBoardTitleClick = () => {
-    if (!this.props.userData.email) {
-      return false;
-    }
     this.setState({
       openTitleDialog: true,
-      titleDialogValue: this.props.board.name
+      titleDialogValue: this.props.board.name || ''
     });
   };
 
@@ -243,7 +241,7 @@ export class Board extends Component {
       speak
     } = this.props;
 
-    const isLoggedIn = !!userData.email;
+    const isLoggedIn = true;
 
     return (
       <Scanner
@@ -275,6 +273,7 @@ export class Board extends Component {
               <OutputContainer />
             </div>
           </Scannable>
+          {!this.props.displaySettings.hideOutputActive && <NimiExpandBar />}
 
           <Navbar
             className="Board__navbar"

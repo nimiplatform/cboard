@@ -13,7 +13,8 @@ import ScanningIcon from '@material-ui/icons/CenterFocusStrong';
 import NavigationIcon from '@material-ui/icons/ChevronRight';
 import FeedbackIcon from '@material-ui/icons/Feedback';
 import PersonIcon from '@material-ui/icons/Person';
-import MonetizationOnIcon from '@material-ui/icons/MonetizationOn';
+import AutoAwesomeIcon from '@material-ui/icons/Flare';
+import SyncIcon from '@material-ui/icons/Sync';
 import HelpIcon from '@material-ui/icons/Help';
 import IconButton from '../UI/IconButton';
 import LiveHelpIcon from '@material-ui/icons/LiveHelp';
@@ -22,20 +23,11 @@ import SymbolsIcon from '@material-ui/icons/EmojiSymbols';
 import messages from './Settings.messages';
 import SettingsSection from './SettingsSection.component';
 import FullScreenDialog from '../UI/FullScreenDialog';
-import Paper from '@material-ui/core/Paper';
-import UserIcon from '../UI/UserIcon';
 import SettingsTour from './SettingsTour.component';
-import { isCordova, isAndroid } from '../../cordova-util';
+import { openNimiStudio } from '../../nimi/session-store';
 
 import './Settings.css';
 import { CircularProgress } from '@material-ui/core';
-
-import { Adsense } from '@ctrl/react-adsense';
-import {
-  ADSENSE_ON_PRODUCTION,
-  ADSENSE_CLIENT,
-  ADD_SLOT_SETTINGS_TOP
-} from '../../constants';
 
 const propTypes = {
   isLogged: PropTypes.bool.isRequired,
@@ -47,62 +39,26 @@ const propTypes = {
 
 export class Settings extends PureComponent {
   getSettingsSections() {
-    const { isLogged, logout, user, isInFreeCountry } = this.props;
-
-    function handleLogOutClick() {
-      if (isAndroid()) {
-        window.FirebasePlugin.unregister();
-        window.facebookConnectPlugin.logout(
-          function (msg) {
-            console.log('disconnect facebook msg' + msg);
-          },
-          function (msg) {
-            console.log('error facebook disconnect msg' + msg);
-          }
-        );
-      }
-      logout();
-    }
-
-    const peopleSettings = [
+    const nimiSettings = [
       {
-        icon: (
-          <div className="Settings__UserIcon__Container">
-            <UserIcon link={false} accountIcon={PersonIcon} />
-          </div>
-        ),
-        secondary: isLogged ? user.name : null,
-        text: isLogged ? messages.username : messages.guest,
-        url: '/settings/people',
-        rightContent: isLogged ? (
-          <Button
-            color="primary"
-            onClick={handleLogOutClick}
-            variant="outlined"
-          >
-            <FormattedMessage {...messages.logout} />
-          </Button>
-        ) : (
-          <Button
-            color="primary"
-            variant="outlined"
-            component={Link}
-            to="/login-signup"
-          >
-            <FormattedMessage {...messages.loginSignup} />
-          </Button>
-        )
+        icon: <AutoAwesomeIcon />,
+        text: {
+          id: 'cboard.components.Settings.nimiAiStudio',
+          defaultMessage: 'Nimi AI Board Builder & Voice'
+        },
+        secondary: 'Expand sentences, generate boards, neural voice & pictograms',
+        onClick: () => openNimiStudio('builder')
+      },
+      {
+        icon: <SyncIcon />,
+        text: {
+          id: 'cboard.components.Settings.nimiPcSync',
+          defaultMessage: 'Nimi PC Board Sync'
+        },
+        secondary: 'Save or load custom boards & phrases in Nimi PC storage',
+        onClick: () => openNimiStudio('sync')
       }
     ];
-
-    if (!isInFreeCountry) {
-      const subscribeSection = {
-        icon: <MonetizationOnIcon />,
-        text: messages.subscribe,
-        url: '/settings/subscribe'
-      };
-      peopleSettings.push(subscribeSection);
-    }
 
     const systemSettings = [
       {
@@ -139,8 +95,11 @@ export class Settings extends PureComponent {
 
     return [
       {
-        subheader: messages.people,
-        settings: peopleSettings
+        subheader: {
+          id: 'cboard.components.Settings.nimiSection',
+          defaultMessage: 'Nimi AI & Storage'
+        },
+        settings: nimiSettings
       },
       {
         subheader: messages.language,
@@ -175,12 +134,7 @@ export class Settings extends PureComponent {
             url: '/settings/about'
           },
           {
-            icon: <MonetizationOnIcon />,
-            text: messages.donate,
-            onClick: this.handleDonateClick
-          },
-          {
-            icon: <FeedbackIcon />,
+            icon: <PersonIcon />,
             text: messages.feedback,
             onClick: this.handleFeedbackClick
           }
@@ -190,10 +144,7 @@ export class Settings extends PureComponent {
   }
 
   handleFeedbackClick = () => {
-    window.location.href = 'mailto:support@cboard.io?subject=Cboard feedback';
-  };
-  handleDonateClick = () => {
-    window.open('https://opencollective.com/cboard#backer', '_blank');
+    window.open('https://github.com/nimiplatform/cboard/issues', '_blank');
   };
 
   handleGoBack = () => {
@@ -209,22 +160,6 @@ export class Settings extends PureComponent {
   enableTour = () => {
     const { disableTour } = this.props;
     disableTour({ isSettingsTourEnabled: true });
-  };
-
-  AddSense = () => {
-    return (
-      !isCordova() && (
-        <Paper className="Settings__section">
-          <Adsense
-            client={ADSENSE_CLIENT}
-            slot={ADD_SLOT_SETTINGS_TOP}
-            data-adtest={ADSENSE_ON_PRODUCTION ? 'off' : 'on'}
-            format="none"
-            className="adSense__marker"
-          />
-        </Paper>
-      )
-    );
   };
 
   render() {

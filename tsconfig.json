@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "es5",
+    "target": "es2020",
     "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
@@ -10,6 +10,12 @@
     "forceConsistentCasingInFileNames": true,
     "module": "esnext",
     "moduleResolution": "node",
+    "baseUrl": ".",
+    "paths": {
+      "@nimiplatform/app-shell": ["./node_modules/@nimiplatform/app-shell/dist/index.d.ts"],
+      "@nimiplatform/sdk/app": ["./node_modules/@nimiplatform/sdk/dist/core/app/index.d.ts"],
+      "@nimiplatform/sdk/contracts": ["./node_modules/@nimiplatform/sdk/dist/contracts/index.d.ts"]
+    },
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,

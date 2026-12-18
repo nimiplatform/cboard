@@ -46,6 +46,7 @@ import LoadBoardEditor from './LoadBoardEditor/LoadBoardEditor';
 import { Typography } from '@material-ui/core';
 import { LostedFolderForLoadBoardAlert } from './LostedFolderForLoadBoardAlert';
 import { isLocalBoard } from '../Board.utils';
+import NimiTilePictogramButton from '../../../nimi/components/NimiTilePictogramButton';
 const NONE_VALUE = 'none';
 export class TileEditor extends Component {
   static propTypes = {
@@ -594,6 +595,12 @@ export class TileEditor extends Component {
                         setIsLoadingImage={this.handleLoadingStateChange}
                       />
                     </div>
+                    <NimiTilePictogramButton
+                      label={currentLabel}
+                      onGenerated={(blob, fileName) =>
+                        this.handleInputImageChange(blob, fileName, blob)
+                      }
+                    />
                   </div>
                   <div className="TileEditor__form-fields">
                     <TextField

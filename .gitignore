@@ -11,6 +11,11 @@
 
 # production
 /build
+/dist
+/dist-web
+**/.vite/
+.nimi/local/
+*.nimiapp
 
 # object code
 obj/

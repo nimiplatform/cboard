@@ -10,6 +10,11 @@ import { isCordova } from '../../../cordova-util';
 import messages from '../Settings.messages';
 import './Help.css';
 
+const helpMarkdownModules = import.meta.glob('../../../translations/help/*.md', {
+  query: '?raw',
+  import: 'default'
+});
+
 const propTypes = {
   history: PropTypes.object.isRequired,
   onClose: PropTypes.func
@@ -25,32 +30,21 @@ class Help extends React.Component {
   }
 
   componentDidMount() {
-    let markdownPath = '';
-    try {
-      markdownPath = require(
-        `../../../translations/help/${this.props.language.lang}.md`
-      );
-    } catch (err) {
-      markdownPath = require(`../../../translations/help/en-US.md`);
-    } finally {
-      if (isCordova()) {
-        const req = new XMLHttpRequest();
-        req.onload = () => {
-          const text = req.responseText;
-          const utext = this.formatTextForCordova(text);
-          this.setState({ markdown: utext });
-        };
-        req.open('GET', markdownPath);
-        req.send();
-      } else {
-        fetch(markdownPath)
-          .then((response) => {
-            return response.text();
-          })
-          .then((text) => {
-            this.setState({ markdown: text });
-          });
-      }
+    const langKey = `../../../translations/help/${this.props.language.lang}.md`;
+    const fallbackKey = '../../../translations/help/en-US.md';
+    const loader = helpMarkdownModules[langKey] || helpMarkdownModules[fallbackKey];
+    if (loader) {
+      loader()
+        .then((text) => {
+          const normalized =
+            typeof text === 'string'
+              ? text.replace(/\/images/gi, './images')
+              : '';
+          this.setState({ markdown: normalized });
+        })
+        .catch(() => {
+          this.setState({ markdown: '' });
+        });
     }
   }
 

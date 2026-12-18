@@ -3,18 +3,19 @@ import PropTypes from 'prop-types';
 import { Link, withRouter } from 'react-router-dom';
 import classNames from 'classnames';
 import { Scannable } from 'react-scannable';
-import { IconButton } from '@material-ui/core';
+import { IconButton, Tooltip } from '@material-ui/core';
 import ScannerDeactivateIcon from '@material-ui/icons/ExploreOff';
+import AutoAwesomeIcon from '@material-ui/icons/Flare';
 import BoardShare from '../BoardShare';
 import FullScreenButton from '../../UI/FullScreenButton';
 import PrintBoardButton from '../../UI/PrintBoardButton';
-import UserIcon from '../../UI/UserIcon';
 import LockToggle from '../../UI/LockToggle';
 import BackButton from '../../UI/BackButton';
 import HelpButton from '../../UI/HelpButton';
 import SettingsButton from '../../UI/SettingsButton';
 import messages from '../Board.messages';
 import { isCordova, isAndroid } from '../../../cordova-util';
+import { openNimiStudio } from '../../../nimi/session-store';
 import './Navbar.css';
 import { injectIntl } from 'react-intl';
 
@@ -163,7 +164,16 @@ export class Navbar extends React.Component {
             </React.Fragment>
           )}
           <div className={'personal__account'}>
-            <UserIcon onClick={this.onUserIconClick} />
+            <Tooltip title="Nimi AI Studio & PC Sync">
+              <IconButton
+                color="inherit"
+                aria-label="Nimi AI Studio & PC Sync"
+                data-testid="nimi-studio-open-btn"
+                onClick={() => openNimiStudio('builder')}
+              >
+                <AutoAwesomeIcon />
+              </IconButton>
+            </Tooltip>
           </div>
           <div className={'open__lock'}>
             <LockToggle

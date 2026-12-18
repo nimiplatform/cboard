@@ -71,7 +71,8 @@ import {
 } from '../Communicator/Communicator.actions';
 import { DEFAULT_BOARDS } from '../../helpers';
 import history from './../../history';
-import { improvePhraseAbortController } from '../../api/api';
+import { expandPictogramSentence } from '../../nimi/ai-composer';
+import { getNimiSessionState } from '../../nimi/session-store';
 import {
   trackSyncEvent,
   trackSyncException,
@@ -390,25 +391,41 @@ export function changeOutput(output) {
   };
 }
 
+let activeImproveAbortController = null;
+
 export function improvePhrase(output) {
-  const fetchImprovePhrase = async (language) => {
-    const MIN_TILES_TO_IMPROVE = 1;
-    if (output.length <= MIN_TILES_TO_IMPROVE) return '';
-    const labels = output.map((symbol) => symbol.label);
-    const phrase = labels.join(' '); //this.handlePhraseToShare();
-    const improvedPhrase = await API.improvePhrase({ phrase, language });
-    return improvedPhrase.phrase;
-  };
   return async (dispatch, getState) => {
     try {
+      const MIN_TILES_TO_IMPROVE = 1;
+      if (activeImproveAbortController) {
+        activeImproveAbortController.abort();
+        activeImproveAbortController = null;
+      }
+      if (!Array.isArray(output) || output.length <= MIN_TILES_TO_IMPROVE) {
+        dispatch({
+          type: CHANGE_IMPROVED_PHRASE,
+          improvedPhrase: ''
+        });
+        return;
+      }
       const language = getState().language.lang;
-      if (improvePhraseAbortController?.abort)
-        improvePhraseAbortController.abort();
-      const improvedPhrase = await fetchImprovePhrase(language);
-      dispatch({
-        type: CHANGE_IMPROVED_PHRASE,
-        improvedPhrase
+      const tokens = output
+        .map((symbol) => (symbol.vocalization || symbol.label || '').trim())
+        .filter(Boolean);
+      const controller = new AbortController();
+      activeImproveAbortController = controller;
+      const result = await expandPictogramSentence({
+        tokens,
+        language,
+        tone: getNimiSessionState().sentenceTone,
+        signal: controller.signal
       });
+      if (result.status === 'completed') {
+        dispatch({
+          type: CHANGE_IMPROVED_PHRASE,
+          improvedPhrase: result.text
+        });
+      }
     } catch (err) {
       console.error('error', err);
     }

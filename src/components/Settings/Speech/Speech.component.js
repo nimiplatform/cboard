@@ -40,6 +40,7 @@ import messages from './Speech.messages';
 import './Speech.css';
 import PremiumFeature from '../../PremiumFeature';
 import { ELEVEN_LABS } from '../../../providers/SpeechProvider/SpeechProvider.constants';
+import { openNimiStudio } from '../../../nimi/session-store';
 
 const propTypes = {
   handleChangePitch: PropTypes.func,
@@ -325,81 +326,22 @@ const Speech = ({
         <List>
           <ListItem>
             <ListItemText
-              primary={<FormattedMessage {...messages.elevenLabsApiKey} />}
-              secondary={
-                <FormattedMessage {...messages.elevenLabsApiKeyDescription} />
-              }
+              primary="Nimi Neural Voice"
+              secondary="Use a neural text-to-speech voice from Nimi Runtime (falls back automatically to browser Web Speech when disconnected or unset)."
             />
-            <div>
-              <div
-                style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <nimi-model-pill slot-id="speech"></nimi-model-pill>
+              <Button
+                variant="outlined"
+                color="primary"
+                size="small"
+                onClick={() => openNimiStudio('voice')}
               >
-                <div className={classes.apiKeyInput}>
-                  <ApiKeyTextField
-                    label=""
-                    name="elevenlabs-api-key"
-                    value={elevenLabsApiKey || ''}
-                    onChange={(e) => {
-                      handleUpdateElevenLabsApiKey(e.target.value || null);
-                    }}
-                    placeholder="sk-..."
-                    error={!!elevenLabsConnectionError}
-                  />
-                </div>
-                <IconButton disabled>
-                  {elevenLabsValidating ? (
-                    <CircularProgress size={20} />
-                  ) : (
-                    <CloudIcon
-                      color={elevenLabsConnected ? 'primary' : 'disabled'}
-                    />
-                  )}
-                </IconButton>
-              </div>
-              {elevenLabsConnectionError === 'INVALID_FORMAT' && (
-                <div style={{ color: '#f44336' }}>
-                  <FormattedMessage {...messages.elevenLabsApiKeyInvalid} />
-                </div>
-              )}
-              {elevenLabsConnectionError === 'UNAUTHORIZED' && (
-                <div style={{ color: '#f44336' }}>
-                  <FormattedMessage
-                    {...messages.elevenLabsApiKeyUnauthorized}
-                  />
-                </div>
-              )}
-              {elevenLabsConnectionError &&
-                elevenLabsConnectionError !== 'UNAUTHORIZED' &&
-                elevenLabsConnectionError !== 'INVALID_FORMAT' && (
-                  <div style={{ color: '#f44336' }}>
-                    <FormattedMessage {...messages.elevenLabsTestError} />
-                  </div>
-                )}
-              {elevenLabsConnected && (
-                <div style={{ color: '#1976d2' }}>
-                  <FormattedMessage {...messages.elevenLabsTestSuccess} />
-                </div>
-              )}
+                Configure Voice
+              </Button>
             </div>
           </ListItem>
         </List>
-        <div className="Speech__HelpText">
-          <FormattedMessage
-            {...messages.elevenLabsApiKeyHelp}
-            values={{
-              elevenLabsLink: (
-                <a
-                  href="https://elevenlabs.io"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: '#1976d2', textDecoration: 'none' }}
-                >
-                  elevenlabs.io
-                </a>
-              )
-            }}
-          />
-        </div>
       </Paper>
       {langVoices.length && (
         <Menu

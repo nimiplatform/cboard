@@ -4,6 +4,11 @@
 
 # Cboard
 
+> **Nimi App Adaptation (`io.github.nimiplatform.cboard`)**
+> - **Upstream:** [cboard-org/cboard](https://github.com/cboard-org/cboard) · baseline commit `0cafefc2f664d63f70cd2ab5ad2ee98e7b42d337` · **License:** GPL-3.0-only (preserved strictly)
+> - **Carriers & Access:** `managed-web` + `web` (`access_mode: guest-preview`, `storage_policy: nimi-mediated-default`)
+> - **Adaptation Summary:** Migrated to Vite + `nimiAppVitePlugin` with offline bundled Mulberry/ARASAAC/Cboard symbols and Web Speech fallback; removed external Google Analytics, Azure telemetry, hardcoded cloud keys, PayPal/AdSense, and remote Cboard cloud login walls; integrated Nimi Runtime slots `composer` (`text.generate` — AI Natural Sentence Expander & Caregiver AI Board Builder), `speech` (`audio.synthesize` — optional Neural TTS with Web Speech fallback), `pictogram` (`image.generate` — optional custom tile pictogram generator), and Nimi PC managed storage (`cboard/v1/boards.json` + assets) with strict guest isolation and one-time explicit guest import.
+
 [Cboard](https://app.cboard.io) is an open-source augmentative and alternative communication (AAC) app that helps people with speech and language impairments communicate with symbols and text-to-speech. It runs on the web, Android, iOS and Windows.
 
 ![Cboard GIF demo](public/videos/demo.gif)

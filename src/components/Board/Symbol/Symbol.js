@@ -35,7 +35,8 @@ const propTypes = {
 };
 
 function formatSrc(src) {
-  return isPackagedApp() && src?.startsWith('/') ? `.${src}` : src;
+  if (!src) return src;
+  return src.startsWith('/') ? `.${src}` : src;
 }
 
 const isRemote = (src) => /^https?:\/\//.test(src ?? '');

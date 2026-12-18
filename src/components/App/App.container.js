@@ -67,68 +67,9 @@ export class AppContainer extends Component {
   };
 
   componentDidMount() {
-    const localizeUser = () => {
-      const {
-        isLogged,
-        updateUserDataFromAPI,
-        updateLoggedUserLocation,
-        updateUnloggedUserLocation
-      } = this.props;
-
-      if (isLogged) return loggedActions();
-      return updateUnloggedUserLocation();
-
-      async function loggedActions() {
-        await updateUserDataFromAPI();
-        updateLoggedUserLocation();
-      }
-    };
-
-    const initGoogleAnalytics = () => {
-      const { isLogged, userId } = this.props;
-      if (isCordova() && !isElectron()) {
-        try {
-          if (isLogged) {
-            window.FirebasePlugin.setUserId(userId);
-          }
-          window.FirebasePlugin.logEvent('page_view');
-        } catch (err) {
-          console.error(err);
-        }
-        return;
-      }
-
-      if (!isCordova() && typeof window?.gtag === 'function') {
-        window.gtag('set', { user_id: userId });
-      }
-    };
-
-    const initAppInsightsUserContext = () => {
-      const { isLogged, userId } = this.props;
-      // The App Insights authenticated user context is per-session, so it must
-      // be re-applied on each launch for returning users. Use the Mongo user
-      // _id (never the email, which is PII).
-      if (isLogged && userId) {
-        try {
-          appInsights.setAuthenticatedUserContext(userId);
-        } catch (err) {
-          console.error(err);
-        }
-      }
-    };
-
-    registerServiceWorker(
-      this.handleNewContentAvailable,
-      this.handleContentCached
-    );
-
-    localizeUser();
-
-    initGoogleAnalytics();
-
-    initAppInsightsUserContext();
-
-    // Set initial connection status and register event listeners
+    // Set initial connection status and register browser connectivity listeners.
+    // External Cboard cloud sync, location API, Service Worker, Google Analytics,
+    // and Azure AppInsights are intentionally omitted in Nimi local-first mode.
     if (!navigator.onLine) {
       this.handleOffline();
     } else {
@@ -136,22 +77,9 @@ export class AppContainer extends Component {
     }
     window.addEventListener('offline', this.handleOffline);
     window.addEventListener('online', this.handleOnline);
-
-    onCvaResume(this.handleCvaResume);
-    document.addEventListener(
-      'visibilitychange',
-      this.handleWebVisibilityChange
-    );
-
-    this.handleDataRefresh('App started');
   }
 
   componentWillUnmount() {
-    cleanUpCvaOnResume(this.handleCvaResume);
-    document.removeEventListener(
-      'visibilitychange',
-      this.handleWebVisibilityChange
-    );
     window.removeEventListener('online', this.handleOnline);
     window.removeEventListener('offline', this.handleOffline);
   }

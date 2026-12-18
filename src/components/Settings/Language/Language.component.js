@@ -30,6 +30,14 @@ import { isAndroid, isCordova } from '../../../cordova-util';
 
 import './../Settings.css';
 
+const moreLanguagesMarkdownModules = import.meta.glob(
+  '../../../translations/moreLanguages/*.md',
+  {
+    query: '?raw',
+    import: 'default'
+  }
+);
+
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
 });
@@ -108,32 +116,23 @@ class Language extends React.Component {
   }
 
   componentDidMount() {
-    let markdownPath = '';
-    try {
-      markdownPath = require(
-        `../../../translations/moreLanguages/${this.props.language.lang}.md`
-      );
-    } catch (err) {
-      markdownPath = require(`../../../translations/moreLanguages/en-US.md`);
-    } finally {
-      if (isCordova()) {
-        const req = new XMLHttpRequest();
-        req.onload = () => {
-          const text = req.responseText;
-          const utext = this.formatTextForCordova(text);
-          this.setState({ markdown: utext });
-        };
-        req.open('GET', markdownPath);
-        req.send();
-      } else {
-        fetch(markdownPath)
-          .then((response) => {
-            return response.text();
-          })
-          .then((text) => {
-            this.setState({ markdown: text });
-          });
-      }
+    const langKey = `../../../translations/moreLanguages/${this.props.language.lang}.md`;
+    const fallbackKey = '../../../translations/moreLanguages/en-US.md';
+    const loader =
+      moreLanguagesMarkdownModules[langKey] ||
+      moreLanguagesMarkdownModules[fallbackKey];
+    if (loader) {
+      loader()
+        .then((text) => {
+          const normalized =
+            typeof text === 'string'
+              ? text.replace(/\/images/gi, './images')
+              : '';
+          this.setState({ markdown: normalized });
+        })
+        .catch(() => {
+          this.setState({ markdown: '' });
+        });
     }
   }
 

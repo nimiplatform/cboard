@@ -42,6 +42,7 @@ export const SYNC_STARTED = 'cboard/Board/SYNC_STARTED';
 export const SYNC_FINISHED = 'cboard/Board/SYNC_FINISHED';
 export const MARK_BOARDS_SYNCED = 'cboard/Board/MARK_BOARDS_SYNCED';
 export const SET_IS_SAVING = 'cboard/Board/SET_IS_SAVING';
+export const NIMI_REPLACE_BOARDS = 'cboard/Board/NIMI_REPLACE_BOARDS';
 
 export const DEFAULT_ROWS_NUMBER = 5;
 export const DEFAULT_COLUMNS_NUMBER = 5;

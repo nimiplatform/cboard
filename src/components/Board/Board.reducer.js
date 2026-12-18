@@ -46,7 +46,8 @@ import {
   SYNC_FINISHED,
   MARK_BOARDS_SYNCED,
   SYNC_STATUS,
-  SET_IS_SAVING
+  SET_IS_SAVING,
+  NIMI_REPLACE_BOARDS
 } from './Board.constants';
 import { LOGOUT, LOGIN_SUCCESS } from '../Account/Login/Login.constants';
 
@@ -625,6 +626,27 @@ function boardReducer(state = initialState, action) {
         ...state,
         isSaving: action.isSaving
       };
+    case NIMI_REPLACE_BOARDS: {
+      const nextBoards = Array.isArray(action.boards)
+        ? deepCopy(action.boards)
+        : deepCopy(initialBoardsState);
+      const validIds = new Set(nextBoards.map((b) => b.id));
+      const nextActiveId =
+        action.activeBoardId && validIds.has(action.activeBoardId)
+          ? action.activeBoardId
+          : validIds.has('root')
+            ? 'root'
+            : (nextBoards[0]?.id ?? null);
+      return {
+        ...state,
+        boards: nextBoards,
+        activeBoardId: nextActiveId,
+        navHistory: nextActiveId ? [nextActiveId] : [],
+        output: [],
+        improvedPhrase: '',
+        syncMeta: {}
+      };
+    }
     default:
       return state;
   }

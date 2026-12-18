@@ -33,10 +33,7 @@ const SocialBtnStyle = {
   borderRadius: '15px'
 };
 
-// Packaged-app asset paths must be relative (served over file://).
-const backgroundImage = isPackagedApp()
-  ? './images/bg/waves.png'
-  : '/images/bg/waves.png';
+const backgroundImage = './images/bg/waves.png';
 
 const styles = (theme) => ({
   root: {},

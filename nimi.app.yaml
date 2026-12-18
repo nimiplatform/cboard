@@ -1,0 +1,63 @@
+schema_version: 2
+app_id: io.github.nimiplatform.cboard
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: Cboard AAC
+    summary: Open-source AAC pictogram-to-speech communication board with offline symbols, browser voice fallback, and Nimi AI sentence expansion, board builder, neural voice, and custom pictograms.
+  zh:
+    display_name: Cboard 沟通板
+    summary: 开源 AAC 图形辅助沟通板，内置离线符号库与浏览器语音朗读，支持 Nimi AI 自然语句扩展、定制沟通板生成、神经语音合成与自定义图标绘制。
+surface_tone: auto
+access_mode: guest-preview
+public_slug: cboard
+routing_mode: spa
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: composer
+    capability_contract: text.generate
+    label: Sentence Expander & Board Builder
+    description: Expands pictogram sequences into natural spoken sentences and builds custom caregiver communication boards for daily routines.
+    required: true
+  - slot_id: speech
+    capability_contract: audio.synthesize
+    label: Neural Voice
+    description: Optional warm neural text-to-speech voice for pictogram output; falls back automatically to browser Web Speech when unset.
+    required: false
+  - slot_id: pictogram
+    capability_contract: image.generate
+    label: Custom Pictogram Generator
+    description: Optional AI illustration generator for creating custom AAC symbol tiles in the tile editor and board builder.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: dist/renderer
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4420
+  web:
+    command: pnpm run dev:web
+    local_port: 4420
+metadata:
+  icon: assets/icon.png
+  homepage_url: https://github.com/nimiplatform/cboard
+  support_url: https://github.com/nimiplatform/cboard/issues

@@ -25,7 +25,7 @@ import ISO6391 from 'iso-639-1';
 import { showNotification } from '../../Notifications/Notifications.actions';
 import { getArasaacDB } from '../../../idb/arasaac/arasaacdb';
 
-const downloadablesTts = require('./downloadablesTts.json');
+import downloadablesTts from './downloadablesTts.json';
 
 const sortLangs = (activeLang, langs = [], localLangs = []) => {
   const cloudLangs = langs.filter((lang) => !localLangs.includes(lang));

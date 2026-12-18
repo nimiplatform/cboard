@@ -1,138 +1,111 @@
-import * as azureSdk from 'microsoft-cognitiveservices-speech-sdk';
 import { isAndroid } from '../../cordova-util';
-import API from '../../api';
 import {
-  AZURE_SPEECH_SERVICE_REGION,
-  AZURE_SPEECH_SUBSCR_KEY,
   IS_BROWSING_FROM_APPLE,
   IS_BROWSING_FROM_APPLE_TOUCH,
   IS_BROWSING_FROM_SAFARI
 } from '../../constants';
 import { getStore } from '../../store';
-import { ElevenLabsEngine, validateApiKeyFormat } from './engine/elevenlabs';
-import { ELEVEN_LABS } from './SpeechProvider.constants';
+import { synthesizeNimiSpeech } from '../../nimi/ai-speech';
+import { getNimiSessionState } from '../../nimi/session-store';
 
-// this is the local synthesizer
-let synth = window.speechSynthesis;
+// Local browser Web Speech synthesizer
+let synth =
+  typeof window !== 'undefined' ? window.speechSynthesis : undefined;
 
-// this is the cloud synthesizer
-var azureSynthesizer;
-
-/**
- * @type {ElevenLabsEngine | null}
- */
-let elevenLabsSynthesizer = null;
-
-const audioElement = new Audio();
+const audioElement =
+  typeof Audio !== 'undefined' ? new Audio() : null;
 
 let appleFirstCloudPlay = IS_BROWSING_FROM_APPLE;
-var speakQueue = [];
-var platformVoices = [];
+let speakQueue = [];
+let platformVoices = [];
+let activeNimiSpeechAbort = null;
 
 const getStateVoices = () => {
   const store = getStore();
+  if (!store) return [];
   const {
     speech: { voices }
   } = store.getState();
-  return voices;
+  return voices || [];
 };
 
 const getConnectionStatus = () => {
   const store = getStore();
+  if (!store) return true;
   const {
     app: { isConnected }
   } = store.getState();
   return isConnected;
 };
 
-const initAzureSynthesizer = () => {
-  var azureSpeechConfig = azureSdk.SpeechConfig.fromSubscription(
-    AZURE_SPEECH_SUBSCR_KEY,
-    AZURE_SPEECH_SERVICE_REGION
-  );
-  var azureAudioConfig = null;
-  azureSynthesizer = new azureSdk.SpeechSynthesizer(
-    azureSpeechConfig,
-    azureAudioConfig
-  );
-};
-
-const initElevenLabsSynthesizer = (apiKey) => {
-  const getStoreApiKey = () => {
-    const store = getStore();
-    if (!store) {
-      return null;
-    }
-    const {
-      speech: { elevenLabsApiKey }
-    } = store.getState();
-    return elevenLabsApiKey;
-  };
-
-  const elevenLabsApiKey = apiKey || getStoreApiKey();
-
-  if (elevenLabsApiKey && validateApiKeyFormat(elevenLabsApiKey)) {
-    return new ElevenLabsEngine(elevenLabsApiKey);
-  }
-  return null;
+const getActiveLanguage = () => {
+  const store = getStore();
+  return store?.getState()?.language?.lang || 'en-US';
 };
 
 const initAppleUserAgent = () => {
-  if (appleFirstCloudPlay) {
+  if (appleFirstCloudPlay && audioElement) {
     audioElement
       .play()
       .then(() => {})
-      .catch(() => {})
-      .finally(() => {
-        console.log('Apple user Agent is ready to reproduce cloud voices');
-      });
+      .catch(() => {});
     audioElement.pause();
     appleFirstCloudPlay = false;
   }
 };
 
 const playQueue = () => {
-  if (speakQueue.length) {
-    const blob = new Blob([speakQueue[0].audioData], { type: 'audio/wav' });
-    audioElement.src = window.URL.createObjectURL(blob);
-    audioElement.play().catch((err) => {
-      console.error(err);
-    });
-    audioElement.onended = () => {
-      window.URL.revokeObjectURL(audioElement.src);
+  if (!audioElement || !speakQueue.length) return;
+  const current = speakQueue[0];
+  const blob =
+    current.audioData instanceof Blob
+      ? current.audioData
+      : new Blob([current.audioData], {
+          type: current.mimeType || 'audio/mpeg'
+        });
+  const objectUrl = window.URL.createObjectURL(blob);
+  audioElement.src = objectUrl;
+  audioElement.onended = () => {
+    window.URL.revokeObjectURL(objectUrl);
+    if (speakQueue.length) {
+      const finished = speakQueue.shift();
+      finished?.endCallback?.();
       if (speakQueue.length) {
-        speakQueue[0].endCallback();
-        speakQueue.shift();
-        if (speakQueue.length) {
-          playQueue();
-        }
+        playQueue();
       }
-    };
-  }
+    }
+  };
+  audioElement.onerror = () => {
+    window.URL.revokeObjectURL(objectUrl);
+    if (speakQueue.length) {
+      const failed = speakQueue.shift();
+      failed?.endCallback?.();
+      if (speakQueue.length) {
+        playQueue();
+      }
+    }
+  };
+  audioElement.play().catch((err) => {
+    console.error('Error playing synthesized speech audio:', err);
+    window.URL.revokeObjectURL(objectUrl);
+    if (speakQueue.length) {
+      const failed = speakQueue.shift();
+      failed?.endCallback?.();
+    }
+  });
 };
-
-initAzureSynthesizer();
 
 const tts = {
   isSupported() {
-    return 'speechSynthesis' in window;
+    return typeof window !== 'undefined' && 'speechSynthesis' in window;
   },
 
-  initElevenLabsInstance(apiKey) {
-    elevenLabsSynthesizer = null;
-    elevenLabsSynthesizer = initElevenLabsSynthesizer(apiKey);
+  initElevenLabsInstance() {
+    // External third-party ElevenLabs API keys are replaced by Nimi Runtime's `speech` slot.
   },
 
   async testElevenLabsConnection() {
-    if (!elevenLabsSynthesizer) {
-      return { isValid: false, error: 'NOT_INITIALIZED' };
-    }
-    try {
-      const result = await elevenLabsSynthesizer.testConnection();
-      return result;
-    } catch (error) {
-      return { isValid: false, error: error.message };
-    }
+    return { isValid: false, error: 'USE_NIMI_SPEECH_SLOT' };
   },
 
   getVoiceByVoiceURI(VoiceURI) {
@@ -150,56 +123,38 @@ const tts = {
 
   _getPlatformVoices() {
     try {
+      if (!synth && typeof window !== 'undefined') {
+        synth = window.speechSynthesis;
+      }
+      if (!synth || typeof synth.getVoices !== 'function') {
+        return [];
+      }
       const voices = synth.getVoices();
-      // On Cordova, voice results are under `._list`
-      const voiceList = voices._list || voices;
+      const voiceList = voices?._list || voices;
       return Array.isArray(voiceList) ? voiceList : [];
     } catch (err) {
       console.error('Error getting platform voices:', err.message);
-      synth = window.speechSynthesis;
+      synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
       return [];
     }
   },
-  async fetchAzureVoices() {
-    try {
-      return await API.getAzureVoices();
-    } catch (err) {
-      console.error('Error fetching Azure voices:', err.message);
-      return [];
-    }
-  },
-  async fetchElevenLabsVoices() {
-    if (!elevenLabsSynthesizer) {
-      return [];
-    }
 
-    try {
-      const voices = await elevenLabsSynthesizer.getElevenLabsPersonalVoices();
-      return voices.map((voice) => ({
-        voiceURI: voice.voice_id,
-        lang: voice.labels?.language || 'en-US',
-        name: voice.name,
-        voiceSource: ELEVEN_LABS,
-        voice_id: voice.voice_id,
-        category: voice.category,
-        description: voice.description,
-        labels: voice.labels,
-        settings: {
-          stability: 0.5,
-          use_speaker_boost: true,
-          similarity_boost: 0.75,
-          style: 0,
-          speed: 1
-        }
-      }));
-    } catch (err) {
-      console.error('Error fetching ElevenLabs voices:', err.message);
-      return [];
-    }
+  async fetchAzureVoices() {
+    // Hardcoded Azure Speech subscription keys are stripped for Nimi local-first privacy.
+    return [];
   },
+
+  async fetchElevenLabsVoices() {
+    return [];
+  },
+
   async getPlatformVoicesAsync() {
     return new Promise((resolve) => {
-      const VOICES_TIMEOUT = 7000;
+      if (!synth) {
+        resolve([]);
+        return;
+      }
+      const VOICES_TIMEOUT = 4000;
 
       const resolveWithVoices = () => {
         const voices = this._getPlatformVoices();
@@ -217,13 +172,13 @@ const tts = {
       }
 
       const timeoutId = setTimeout(() => {
-        synth.removeEventListener('voiceschanged', handleVoicesChanged);
+        synth?.removeEventListener?.('voiceschanged', handleVoicesChanged);
         resolveWithVoices();
       }, VOICES_TIMEOUT);
 
       const handleVoicesChanged = () => {
         clearTimeout(timeoutId);
-        synth.removeEventListener('voiceschanged', handleVoicesChanged);
+        synth?.removeEventListener?.('voiceschanged', handleVoicesChanged);
         resolveWithVoices();
       };
 
@@ -232,292 +187,136 @@ const tts = {
   },
 
   async getVoices() {
-    const [azureResult, elevenLabsResult, platformResult] =
-      await Promise.allSettled([
-        this.fetchAzureVoices(),
-        this.fetchElevenLabsVoices(),
-        this.getPlatformVoicesAsync()
-      ]);
-
-    const azureVoices =
-      azureResult.status === 'fulfilled' && Array.isArray(azureResult.value)
-        ? azureResult.value
-        : [];
-    const elevenLabsVoices =
-      elevenLabsResult.status === 'fulfilled' &&
-      Array.isArray(elevenLabsResult.value)
-        ? elevenLabsResult.value
-        : [];
-    const platformVoices =
-      platformResult.status === 'fulfilled' &&
-      Array.isArray(platformResult.value)
-        ? platformResult.value
-        : [];
-
-    return platformVoices.concat(elevenLabsVoices).concat(azureVoices);
+    const local = await this.getPlatformVoicesAsync();
+    return Array.isArray(local) ? local : [];
   },
 
-  setTtsEngine(ttsEngineName) {
-    if (!isAndroid()) {
-      return Promise.resolve([]);
-    }
-
-    if (synth === undefined) {
-      synth = window.speechSynthesis;
-    }
-
-    console.log('[TTS] Setting engine to:', ttsEngineName);
-    return new Promise((resolve, reject) => {
-      let callbackExecuted = false;
-
-      const timeoutId = setTimeout(() => {
-        if (!callbackExecuted) {
-          callbackExecuted = true;
-          console.warn('[TTS] setEngine timeout after 7 seconds, rejecting');
-          reject(new Error('TTS engine setup timeout after 7 seconds'));
-        }
-      }, 7000);
-
-      synth.setEngine(ttsEngineName, function (voicesData) {
-        if (callbackExecuted) return;
-        callbackExecuted = true;
-        clearTimeout(timeoutId);
-
-        console.log(
-          '[TTS] setEngine callback received, voices:',
-          voicesData ? voicesData.length : 0
-        );
-
-        if (voicesData && voicesData.length) {
-          return resolve(voicesData);
-        }
-
-        return reject(new Error('TTS engine did not return valid voices'));
-      });
-    });
+  setTtsEngine() {
+    return Promise.resolve([]);
   },
 
-  //Use getTTsEngine only in Android
   getTtsEngines() {
-    if (!isAndroid()) {
-      return [];
-    } else {
-      if (synth === undefined) {
-        synth = window.speechSynthesis;
-      }
-      const ttsEngs = synth.getEngines() || {};
-      return ttsEngs._list || [];
-    }
+    return [];
   },
-  //Use getTTsDefaultEngine only in Android
+
   getTtsDefaultEngine() {
-    if (!isAndroid()) {
-      return;
-    } else {
-      const ttsDefaultEng = synth.getDefaultEngine() || {};
-      return ttsDefaultEng;
-    }
+    return undefined;
   },
 
   cancel() {
-    audioElement.pause();
+    if (activeNimiSpeechAbort) {
+      activeNimiSpeechAbort.abort();
+      activeNimiSpeechAbort = null;
+    }
+    if (audioElement) {
+      try {
+        audioElement.pause();
+      } catch {
+        // Ignore pause errors if media not loaded.
+      }
+    }
     speakQueue = [];
-    synth.cancel();
+    if (synth && typeof synth.cancel === 'function') {
+      synth.cancel();
+    }
+  },
+
+  _speakWithWebSpeech(text, { voiceURI, pitch = 1, rate = 1, volume = 1, onend }) {
+    if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
+      onend?.();
+      return;
+    }
+    const localVoice =
+      this.getLocalVoiceByVoiceURI(voiceURI) || platformVoices[0] || null;
+
+    const msg = new SpeechSynthesisUtterance(text);
+    msg.text = text;
+    if (localVoice) {
+      msg.voice = localVoice;
+      msg.lang = localVoice.lang;
+    } else {
+      msg.lang = getActiveLanguage();
+    }
+    msg.pitch = pitch;
+    msg.rate = rate;
+    msg.volume = volume;
+    msg.onend = () => onend?.();
+    msg.onerror = () => onend?.();
+    if (IS_BROWSING_FROM_SAFARI || IS_BROWSING_FROM_APPLE_TOUCH) {
+      synth.cancel();
+    }
+    synth.speak(msg);
   },
 
   async speak(
     text,
-    { voiceURI, pitch = 1, rate = 1, volume = 1, onend },
-    setCloudSpeakAlertTimeout
+    { voiceURI, pitch = 1, rate = 1, volume = 1, onend } = {}
   ) {
-    const voice = this.getVoiceByVoiceURI(voiceURI);
+    const trimmed = String(text ?? '').trim();
+    if (!trimmed) {
+      onend?.();
+      return;
+    }
 
-    if (voice && voice.voiceSource === ELEVEN_LABS) {
+    // Optional Nimi Neural TTS (`speech` slot): attempted silently when the
+    // user opted in, and falls back gracefully to browser Web Speech whenever
+    // Nimi is disconnected or the optional slot is unconfigured.
+    if (getNimiSessionState().preferNimiSpeech && audioElement) {
       initAppleUserAgent();
-      const speakAlertTimeoutId = setCloudSpeakAlertTimeout();
+      if (activeNimiSpeechAbort) {
+        activeNimiSpeechAbort.abort();
+      }
+      const controller = new AbortController();
+      activeNimiSpeechAbort = controller;
 
-      const MAX_RETRIES = 2;
+      const result = await synthesizeNimiSpeech({
+        text: trimmed,
+        language: getActiveLanguage(),
+        rate,
+        interactive: false,
+        signal: controller.signal
+      });
 
-      const isRetryableError = (error) => {
-        const message = error.message.toLowerCase();
-        const retryableErrors = [
-          'rate limit',
-          '429',
-          'network',
-          'fetch',
-          'timeout',
-          '500',
-          '502',
-          '503',
-          '504'
-        ];
-
-        return retryableErrors.some((errorType) => message.includes(errorType));
-      };
-
-      const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-      const store = getStore();
-      const {
-        speech: { options, elevenLabsVoiceSettings }
-      } = store.getState();
-
-      const voiceId = voice.voice_id;
-      const voiceSettings = elevenLabsVoiceSettings[voiceId] || {};
-
-      const elevenLabsSettings = {
-        stability:
-          voiceSettings.stability ?? options.elevenLabsStability ?? 0.5,
-        similarity_boost:
-          voiceSettings.similarity_boost ??
-          options.elevenLabsSimilarity ??
-          0.75,
-        style: voiceSettings.style ?? options.elevenLabsStyle ?? 0.0,
-        speed: rate ?? 1.0
-      };
-
-      let success = false;
-      for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
-        try {
-          if (attempt > 0) {
-            const backoffMs = Math.pow(2, attempt) * 300;
-            await delay(backoffMs);
-          }
-
-          const audioBlob =
-            await elevenLabsSynthesizer.synthesizeSpeechElevenLabs(
-              text,
-              voiceURI,
-              elevenLabsSettings
-            );
-          clearTimeout(speakAlertTimeoutId);
-
-          const result = {
-            audioData: audioBlob,
-            endCallback: onend
-          };
-
-          speakQueue.push(result);
-          if (audioElement.paused) {
-            playQueue();
-          }
-          success = true;
-          break;
-        } catch (err) {
-          if (attempt === MAX_RETRIES || !isRetryableError(err)) {
-            break;
-          }
-        }
+      if (activeNimiSpeechAbort === controller) {
+        activeNimiSpeechAbort = null;
       }
 
-      if (!success) {
-        clearTimeout(speakAlertTimeoutId);
-
-        if (!platformVoices.length) {
-          try {
-            await this.getVoices();
-          } catch (voiceErr) {
-            console.error(
-              'Failed to get voices for fallback:',
-              voiceErr.message
-            );
-          }
+      if (result.status === 'completed') {
+        const copy = new Uint8Array(result.bytes.byteLength);
+        copy.set(result.bytes);
+        speakQueue.push({
+          audioData: copy,
+          mimeType: result.mimeType,
+          endCallback: onend
+        });
+        if (audioElement.paused) {
+          playQueue();
         }
-
-        if (platformVoices.length && voice.lang) {
-          const fallbackVoice = platformVoices.find(
-            (v) =>
-              v.lang && v.lang.substring(0, 2) === voice.lang.substring(0, 2)
-          );
-
-          if (fallbackVoice) {
-            const msg = new SpeechSynthesisUtterance(text);
-            msg.text = text;
-            msg.voice = fallbackVoice;
-            msg.name = fallbackVoice.name;
-            msg.lang = fallbackVoice.lang;
-            msg.voiceURI = fallbackVoice.voiceURI;
-            msg.pitch = pitch;
-            msg.rate = rate;
-            msg.volume = volume;
-            msg.onend = onend;
-            if (IS_BROWSING_FROM_SAFARI || IS_BROWSING_FROM_APPLE_TOUCH)
-              synth.cancel();
-            synth.speak(msg);
-            return;
-          }
-        }
-
-        onend({ error: true });
+        return;
       }
-    } else if (voice && voice.voiceSource === 'cloud') {
-      initAppleUserAgent();
-      const speakAlertTimeoutId = setCloudSpeakAlertTimeout();
-      // set voice to speak
-      azureSynthesizer.properties.setProperty(
-        'SpeechServiceConnection_SynthVoice',
-        voiceURI
-      );
-      azureSynthesizer.speakTextAsync(
-        text,
-        function (result) {
-          result.endCallback = onend;
-          clearTimeout(speakAlertTimeoutId);
-          if (
-            result.reason === azureSdk.ResultReason.SynthesizingAudioCompleted
-          ) {
-            speakQueue.push(result);
-            // if not playing, play the queue
-            if (audioElement.paused) {
-              playQueue();
-            }
-          } else if (result.reason === azureSdk.ResultReason.Canceled) {
-            console.error(
-              'Speech synthesis canceled, ' +
-                result.errorDetails +
-                '\nDid you update the subscription info?'
-            );
-            onend({ error: true });
-            azureSynthesizer.close();
-            azureSynthesizer = undefined;
-            initAzureSynthesizer();
-          }
-        },
-        function (err) {
-          console.error(err);
-          onend({ error: true });
-          azureSynthesizer.close();
-          azureSynthesizer = undefined;
-          initAzureSynthesizer();
-        }
-      );
-    } else {
-      if (!platformVoices.length) {
-        try {
-          await this.getVoices();
-        } catch (err) {
-          console.error(err.message);
-        }
+
+      if (result.status === 'cancelled') {
+        onend?.();
+        return;
       }
-      if (platformVoices.length) {
-        const localVoice = this.getLocalVoiceByVoiceURI(voiceURI);
-        if (localVoice) {
-          const msg = new SpeechSynthesisUtterance(text);
-          msg.text = text;
-          msg.voice = localVoice;
-          msg.name = localVoice.name;
-          msg.lang = localVoice.lang;
-          msg.voiceURI = localVoice.voiceURI;
-          msg.pitch = pitch;
-          msg.rate = rate;
-          msg.volume = volume;
-          msg.onend = onend;
-          if (IS_BROWSING_FROM_SAFARI || IS_BROWSING_FROM_APPLE_TOUCH)
-            synth.cancel();
-          synth.speak(msg);
-        }
+      // On 'fallback' or 'error', seamlessly fall through to browser Web Speech.
+    }
+
+    if (!platformVoices.length && this.isSupported()) {
+      try {
+        await this.getVoices();
+      } catch (err) {
+        console.error(err?.message || err);
       }
     }
+
+    this._speakWithWebSpeech(trimmed, {
+      voiceURI,
+      pitch,
+      rate,
+      volume,
+      onend
+    });
   }
 };
 

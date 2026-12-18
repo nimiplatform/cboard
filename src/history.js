@@ -1,7 +1,7 @@
-import { createBrowserHistory, createHashHistory } from 'history';
-import { isPackagedApp } from './cordova-util';
+import { createHashHistory } from 'history';
 
-// Packaged apps (Electron/Android file://, iOS app://localhost) need hash
-// history; HTML5 path history doesn't resolve there. Web uses browser history.
-const history = isPackagedApp() ? createHashHistory() : createBrowserHistory();
+// Always use hash history so client routing (/board/:id, /settings) works
+// identically on Nimi Desktop managed-web, Vite dev, and Hosted Web subpaths
+// while keeping relative ./symbols/... asset URLs valid.
+const history = createHashHistory();
 export default history;
