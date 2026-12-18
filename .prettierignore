@@ -1,6 +1,8 @@
 # Dependencies, build artifacts, and tool output
 node_modules/
 build/
+dist/
+dist-web/
 coverage/
 .husky/_/
 log/
@@ -15,6 +17,9 @@ blob-report/
 
 # Generated or third-party content
 package-lock.json
+pnpm-lock.yaml
+AGENTS.md
+.nimi/
 .agents/skills/
 public/ogv/
 public/symbols/

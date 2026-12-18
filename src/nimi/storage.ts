@@ -1,4 +1,5 @@
 import type { NimiAppScope } from '@nimiplatform/app-shell';
+import { isNimiStorageNotFoundError } from '@nimiplatform/sdk/app';
 import type { NimiJsonValue } from '@nimiplatform/sdk/contracts';
 import { DEFAULT_BOARDS } from '../helpers';
 
@@ -65,34 +66,6 @@ export function isNimiAssetUri(value: unknown): value is string {
   return typeof value === 'string' && value.startsWith(NIMI_ASSET_URI_PREFIX);
 }
 
-/**
- * Live Nimi Runtime `storage.readJson` / `assets.read` throws `BridgeError`
- * with hyphenated `code: 'not-found'` and `message: 'not-found'` (NO `.status`).
- */
-export function isNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') {
-    return false;
-  }
-  const record = error as {
-    status?: unknown;
-    statusCode?: unknown;
-    code?: unknown;
-    reasonCode?: unknown;
-    message?: unknown;
-    name?: unknown;
-  };
-  if (record.status === 404 || record.statusCode === 404) {
-    return true;
-  }
-  const combined = `${String(record.code ?? '')} ${String(record.reasonCode ?? '')} ${String(record.message ?? '')}`.toLowerCase();
-  return (
-    combined.includes('not-found') ||
-    combined.includes('not_found') ||
-    combined.includes('not found') ||
-    combined.includes('enoent')
-  );
-}
-
 export function normalizeNimiJson<T>(payload: T): NimiJsonValue {
   return JSON.parse(JSON.stringify(payload)) as NimiJsonValue;
 }
@@ -101,7 +74,9 @@ const DEFAULT_BOARD_MAP: Map<string, string> = (() => {
   const map = new Map<string, string>();
   const allDefaults = [
     ...(Array.isArray(DEFAULT_BOARDS?.advanced) ? DEFAULT_BOARDS.advanced : []),
-    ...(Array.isArray(DEFAULT_BOARDS?.picSeePal) ? DEFAULT_BOARDS.picSeePal : [])
+    ...(Array.isArray(DEFAULT_BOARDS?.picSeePal)
+      ? DEFAULT_BOARDS.picSeePal
+      : [])
   ];
   for (const board of allDefaults) {
     if (board && typeof board.id === 'string') {
@@ -159,7 +134,9 @@ async function computeShortHash(bytes: Uint8Array): Promise<string> {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function decodeDataUrl(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
+function decodeDataUrl(
+  dataUrl: string
+): { bytes: Uint8Array; mimeType: string } | null {
   const match = dataUrl.match(/^data:([^;,]+)?;base64,(.+)$/i);
   if (!match) return null;
   const mimeType = (match[1] || 'application/octet-stream').toLowerCase();
@@ -286,11 +263,14 @@ async function hydrateBoardAssetUris(
         if (isNimiAssetUri(value)) {
           const relativePath = value.slice(NIMI_ASSET_URI_PREFIX.length);
           try {
-            const { bytes, mimeType } = await readAssetBytes(storage, relativePath);
+            const { bytes, mimeType } = await readAssetBytes(
+              storage,
+              relativePath
+            );
             const dataUrl = encodeDataUrl(bytes, mimeType);
             nextTile = { ...nextTile, [field]: dataUrl };
           } catch (err) {
-            if (!isNotFoundError(err)) {
+            if (!isNimiStorageNotFoundError(err)) {
               throw err;
             }
           }
@@ -315,7 +295,7 @@ export async function readNimiBoardBackup(
     const doc = await storage.readJson(CBOARD_STORAGE_DOC_PATH);
     docValue = doc?.value;
   } catch (error) {
-    if (isNotFoundError(error)) {
+    if (isNimiStorageNotFoundError(error)) {
       return null;
     }
     throw error;
@@ -331,7 +311,10 @@ export async function readNimiBoardBackup(
   if (record.format === 'cboard.nimi-boards-pointer/v1') {
     const pointer = record as unknown as StoredPointerDocument;
     try {
-      const { bytes } = await readAssetBytes(storage, pointer.snapshotAssetPath);
+      const { bytes } = await readAssetBytes(
+        storage,
+        pointer.snapshotAssetPath
+      );
       const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
       if (
         parsed &&
@@ -341,7 +324,7 @@ export async function readNimiBoardBackup(
         payload = parsed as CboardNimiBackupPayload;
       }
     } catch (error) {
-      if (isNotFoundError(error)) {
+      if (isNimiStorageNotFoundError(error)) {
         return null;
       }
       throw error;
@@ -362,7 +345,9 @@ export async function readNimiBoardBackup(
   return {
     ...payload,
     customBoards: hydratedBoards,
-    savedPhrases: Array.isArray(payload.savedPhrases) ? payload.savedPhrases : []
+    savedPhrases: Array.isArray(payload.savedPhrases)
+      ? payload.savedPhrases
+      : []
   };
 }
 
@@ -388,7 +373,10 @@ export async function writeNimiBoardBackup(
 ): Promise<WriteBackupConfirmation> {
   const updatedAt = input.now ?? new Date().toISOString();
   const customBoards = extractCustomBoards(input.boards);
-  const externalizedBoards = await externalizeBoardDataUrls(storage, customBoards);
+  const externalizedBoards = await externalizeBoardDataUrls(
+    storage,
+    customBoards
+  );
 
   const payload: CboardNimiBackupPayload = {
     format: 'cboard.nimi-boards/v1',
@@ -418,7 +406,10 @@ export async function writeNimiBoardBackup(
       customBoardCount: customBoards.length,
       savedPhraseCount: input.savedPhrases.length
     };
-    await storage.writeJson(CBOARD_STORAGE_DOC_PATH, normalizeNimiJson(pointer));
+    await storage.writeJson(
+      CBOARD_STORAGE_DOC_PATH,
+      normalizeNimiJson(pointer)
+    );
     return {
       updatedAt,
       customBoardCount: customBoards.length,

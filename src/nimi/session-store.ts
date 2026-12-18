@@ -1,10 +1,6 @@
 import shortid from 'shortid';
 import type { NimiAppScope } from '@nimiplatform/app-shell';
-import {
-  clearNimiAssetCache,
-  type CboardNimiBackupPayload,
-  type SavedPhrase
-} from './storage';
+import { clearNimiAssetCache, type SavedPhrase } from './storage';
 import { clearSpeechAudioCache } from './ai-speech';
 import { abortAllActiveOperations } from './runtime';
 import type { SentenceTone } from './ai-composer';
@@ -13,20 +9,9 @@ const GUEST_PHRASES_KEY = 'cboard:nimi:guest-phrases:v1';
 const GUEST_PREFS_KEY = 'cboard:nimi:guest-prefs:v1';
 
 export type NimiSyncState =
-  | 'guest-local'
-  | 'connected-unsynced'
-  | 'syncing'
-  | 'synced'
-  | 'error';
+  'guest-local' | 'connected-unsynced' | 'syncing' | 'synced' | 'error';
 
 export type NimiStudioTab = 'builder' | 'voice' | 'sync';
-
-export interface PendingGuestImport {
-  readonly viewKey: string;
-  readonly guestCustomBoardCount: number;
-  readonly guestPhraseCount: number;
-  readonly remoteBackup: CboardNimiBackupPayload | null;
-}
 
 export interface NimiSessionUiState {
   readonly connected: boolean;
@@ -38,7 +23,6 @@ export interface NimiSessionUiState {
   readonly preferNimiSpeech: boolean;
   readonly sentenceTone: SentenceTone;
   readonly savedPhrases: SavedPhrase[];
-  readonly pendingGuestImport: PendingGuestImport | null;
   readonly studioOpen: boolean;
   readonly studioTab: NimiStudioTab;
 }
@@ -69,7 +53,10 @@ function writeGuestLocalPhrases(phrases: readonly SavedPhrase[]): void {
   }
 }
 
-function readGuestPrefs(): { preferNimiSpeech: boolean; sentenceTone: SentenceTone } {
+function readGuestPrefs(): {
+  preferNimiSpeech: boolean;
+  sentenceTone: SentenceTone;
+} {
   try {
     const raw = window.localStorage.getItem(GUEST_PREFS_KEY);
     if (!raw) return { preferNimiSpeech: false, sentenceTone: 'natural' };
@@ -114,18 +101,13 @@ let currentState: NimiSessionUiState = {
   preferNimiSpeech: initialPrefs.preferNimiSpeech,
   sentenceTone: initialPrefs.sentenceTone,
   savedPhrases: readGuestLocalPhrases(),
-  pendingGuestImport: null,
   studioOpen: false,
   studioTab: 'builder'
 };
 
-// Track which authenticated viewKeys have already seen/answered the one-time
-// guest import prompt during this browser session so we never nag repeatedly.
-const promptedViewKeys = new Set<string>();
-
-// Snapshot of isolated guest boards taken BEFORE loading authenticated Nimi PC
-// boards, so signing out or revoking restores clean guest state without leaking
-// authenticated Nimi PC boards into guest mode.
+// Snapshot of isolated local boards taken ONLY before explicitly loading
+// private Nimi PC boards, so explicit sign-out or revocation restores the
+// prior local boards without leaking authenticated Nimi PC boards.
 let isolatedGuestBoardsSnapshot: Record<string, unknown>[] | null = null;
 let isolatedGuestActiveBoardId: string | null = null;
 
@@ -187,7 +169,10 @@ export function setSentenceTone(tone: SentenceTone): void {
   }
 }
 
-export function addSavedPhrase(text: string, language: string): SavedPhrase | null {
+export function addSavedPhrase(
+  text: string,
+  language: string
+): SavedPhrase | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
 
@@ -228,22 +213,15 @@ export function removeSavedPhrase(id: string): void {
   }
 }
 
-export function hasPromptedGuestImport(viewKey: string): boolean {
-  return promptedViewKeys.has(viewKey);
-}
-
-export function markGuestImportPrompted(viewKey: string): void {
-  promptedViewKeys.add(viewKey);
-}
-
 export function captureGuestBoardsSnapshot(
   boards: readonly Record<string, unknown>[],
   activeBoardId: string | null
 ): void {
   if (isolatedGuestBoardsSnapshot === null) {
-    isolatedGuestBoardsSnapshot = JSON.parse(
-      JSON.stringify(boards)
-    ) as Record<string, unknown>[];
+    isolatedGuestBoardsSnapshot = JSON.parse(JSON.stringify(boards)) as Record<
+      string,
+      unknown
+    >[];
     isolatedGuestActiveBoardId = activeBoardId;
   }
 }
@@ -260,8 +238,26 @@ export function consumeGuestBoardsSnapshot(): {
 }
 
 /**
- * Tears down authenticated in-memory state immediately upon disconnect,
- * sign-out, or scope revocation (`nimi:scope-change` -> `null`, `nimi:revoked`).
+ * Handles a transient disconnect (`nimi:scope-change` with `scope: null` and
+ * `retained: true` or `reason: 'transient-disconnect'`, or `nimi:disconnected`
+ * with `retained: true`).
+ * Aborts in-flight AI operations ONLY — NEVER clears or resets active AAC
+ * boards, output sentence bar, saved phrases, preferences, or local storage.
+ */
+export function handleTransientDisconnect(): void {
+  abortAllActiveOperations();
+  if (currentState.connected) {
+    updateNimiSessionState({ connected: false });
+  }
+}
+
+/**
+ * Tears down authenticated in-memory Nimi PC caches on explicit sign-out,
+ * revocation, or non-retained scope loss (`retained === false` / `signed-out` /
+ * `revoked` / `nimi:revoked`).
+ * Only restores the isolated guest boards snapshot if private Nimi PC boards
+ * were explicitly loaded into the workspace; local boards & phrases are never
+ * wiped when the user was working locally.
  */
 export function cleanupAuthenticatedSessionState(): {
   restoreGuestBoards: Record<string, unknown>[] | null;
@@ -276,19 +272,29 @@ export function cleanupAuthenticatedSessionState(): {
     ? consumeGuestBoardsSnapshot()
     : { boards: null, activeBoardId: null };
 
-  const guestPrefs = readGuestPrefs();
-  updateNimiSessionState({
-    connected: false,
-    viewKey: null,
-    workspaceMode: 'guest',
-    syncState: 'guest-local',
-    lastConfirmedSyncAt: null,
-    syncError: null,
-    pendingGuestImport: null,
-    preferNimiSpeech: guestPrefs.preferNimiSpeech,
-    sentenceTone: guestPrefs.sentenceTone,
-    savedPhrases: readGuestLocalPhrases()
-  });
+  if (wasAuthenticatedWorkspace) {
+    const guestPrefs = readGuestPrefs();
+    updateNimiSessionState({
+      connected: false,
+      viewKey: null,
+      workspaceMode: 'guest',
+      syncState: 'guest-local',
+      lastConfirmedSyncAt: null,
+      syncError: null,
+      preferNimiSpeech: guestPrefs.preferNimiSpeech,
+      sentenceTone: guestPrefs.sentenceTone,
+      savedPhrases: readGuestLocalPhrases()
+    });
+  } else {
+    updateNimiSessionState({
+      connected: false,
+      viewKey: null,
+      workspaceMode: 'guest',
+      syncState: 'guest-local',
+      lastConfirmedSyncAt: null,
+      syncError: null
+    });
+  }
 
   return {
     restoreGuestBoards: snapshot.boards,
@@ -305,7 +311,6 @@ export function markConnectedScope(scope: NimiAppScope): void {
 }
 
 export function resetSessionStoreForTests(): void {
-  promptedViewKeys.clear();
   isolatedGuestBoardsSnapshot = null;
   isolatedGuestActiveBoardId = null;
   clearSpeechAudioCache();
@@ -320,7 +325,6 @@ export function resetSessionStoreForTests(): void {
     preferNimiSpeech: false,
     sentenceTone: 'natural',
     savedPhrases: [],
-    pendingGuestImport: null,
     studioOpen: false,
     studioTab: 'builder'
   };

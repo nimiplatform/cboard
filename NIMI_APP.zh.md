@@ -20,7 +20,7 @@ Cboard 沟通板是基于开源项目 [Cboard](https://github.com/cboard-org/cbo
 ## 数据与隐私
 
 - **访客数据隔离：** 未连接 Nimi 时，所有自定义沟通板、卡片与设置仅保存在本地浏览器（IndexedDB）中；已移除上游远程账号登录墙、Google Analytics、Azure Telemetry 及第三方商业广告脚本。
-- **Nimi PC 托管存储：** 连接 Nimi PC 后，可将自定义沟通板与常用短语同步保存到 Nimi PC 托管存储（`cboard/v1/boards.json` 及自定义图片资源）。本地访客修改绝不会静默合并，仅在您明确确认后执行一次性导入。
+- **Nimi PC 托管存储：** 连接 Nimi PC 后，可在 Nimi AI Studio 中按需手动保存或加载自定义沟通板与常用短语（`cboard/v1/boards.json` 及自定义图片资源）；连接或临时断开均不会覆盖本地沟通板与正在组合的语句。
 - **断开与撤销清理：** 退出登录、断开连接或权限撤销时，将立即中止进行中的 AI 任务并清空已认证的内存缓存。
 
 ## 使用说明与帮助

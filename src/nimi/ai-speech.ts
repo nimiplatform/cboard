@@ -1,4 +1,4 @@
-import type { NimiAppScope } from '@nimiplatform/app-shell';
+import { isNimiSlotReady, type NimiAppScope } from '@nimiplatform/app-shell';
 import type { NimiLocalAppScenarioJob } from '@nimiplatform/sdk/app';
 import {
   getNimiSlotState,
@@ -51,7 +51,9 @@ export async function awaitScenarioJobTerminal(
 
   try {
     if (typeof scope.client.ai.scenarioJobs.subscribe === 'function') {
-      const sub = await scope.client.ai.scenarioJobs.subscribe(initialJob.jobId);
+      const sub = await scope.client.ai.scenarioJobs.subscribe(
+        initialJob.jobId
+      );
       cancelSub = () => sub.cancel();
       for await (const event of sub) {
         if (canceled || signal?.aborted || scope.signal.aborted) {
@@ -74,7 +76,9 @@ export async function awaitScenarioJobTerminal(
   }
 }
 
-function isTerminalJobStatus(status: NimiLocalAppScenarioJob['status']): boolean {
+function isTerminalJobStatus(
+  status: NimiLocalAppScenarioJob['status']
+): boolean {
   return (
     status === 'completed' ||
     status === 'failed' ||
@@ -120,7 +124,11 @@ export interface SynthesizeSpeechInput {
 }
 
 export type SynthesizeSpeechResult =
-  | { readonly status: 'completed'; readonly bytes: Uint8Array; readonly mimeType: string }
+  | {
+      readonly status: 'completed';
+      readonly bytes: Uint8Array;
+      readonly mimeType: string;
+    }
   | { readonly status: 'fallback'; readonly reason: string }
   | { readonly status: 'connection-required'; readonly reason: string }
   | { readonly status: 'cancelled' }
@@ -171,6 +179,11 @@ export async function synthesizeNimiSpeech(
       : 1.0;
 
   const slotState = getNimiSlotState(NIMI_SLOTS.speech);
+  if (slotState && !isNimiSlotReady(slotState)) {
+    return interactive
+      ? { status: 'connection-required', reason: 'slot-unconfigured' }
+      : { status: 'fallback', reason: 'slot-unconfigured' };
+  }
   const voiceId = slotState?.voiceId?.trim() || '';
   const cacheKey = `${scope.viewKey}|${language}|${speed.toFixed(2)}|${voiceId}|${text}`;
   const cached = audioCache.get(cacheKey);
@@ -210,13 +223,21 @@ export async function synthesizeNimiSpeech(
       return { status: 'cancelled' };
     }
     if (terminal.status !== 'completed') {
-      const detail = terminal.reasonDetail || terminal.reasonCode || terminal.status;
+      const detail =
+        terminal.reasonDetail || terminal.reasonCode || terminal.status;
       return interactive
-        ? { status: 'error', message: `Neural voice synthesis failed (${detail})` }
+        ? {
+            status: 'error',
+            message: `Neural voice synthesis failed (${detail})`
+          }
         : { status: 'fallback', reason: detail };
     }
 
-    const audio = await extractPrimaryArtifactBytes(scope, terminal, 'audio/mpeg');
+    const audio = await extractPrimaryArtifactBytes(
+      scope,
+      terminal,
+      'audio/mpeg'
+    );
     if (!audio || audio.bytes.byteLength === 0) {
       return interactive
         ? { status: 'error', message: 'Neural voice returned empty audio.' }
@@ -241,7 +262,9 @@ export async function synthesizeNimiSpeech(
       return { status: 'cancelled' };
     }
     const message =
-      error instanceof Error ? error.message : 'Neural speech synthesis failed.';
+      error instanceof Error
+        ? error.message
+        : 'Neural speech synthesis failed.';
     return interactive
       ? { status: 'error', message }
       : { status: 'fallback', reason: message };

@@ -31,10 +31,7 @@ import CloseIcon from '@material-ui/icons/Close';
 
 import history from '../../history';
 import { DEFAULT_BOARDS, deepCopy } from '../../helpers';
-import {
-  createBoard,
-  switchBoard
-} from '../../components/Board/Board.actions';
+import { createBoard, switchBoard } from '../../components/Board/Board.actions';
 import { NIMI_REPLACE_BOARDS } from '../../components/Board/Board.constants';
 import { addBoardCommunicator } from '../../components/Communicator/Communicator.actions';
 import { showNotification } from '../../components/Notifications/Notifications.actions';
@@ -97,7 +94,9 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
   const [tileCount, setTileCount] = useState(12);
   const [isBuilding, setIsBuilding] = useState(false);
   const [builderError, setBuilderError] = useState('');
-  const [draftBoard, setDraftBoard] = useState<GeneratedBoardDraft | null>(null);
+  const [draftBoard, setDraftBoard] = useState<GeneratedBoardDraft | null>(
+    null
+  );
   const [generatingTileId, setGeneratingTileId] = useState<string | null>(null);
   const [newPhrase, setNewPhrase] = useState('');
   const [testingVoice, setTestingVoice] = useState(false);
@@ -250,9 +249,8 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
       void audio.play().catch(() => undefined);
       setVoiceTestStatus('Played Nimi neural voice successfully.');
     } else if (result.status === 'connection-required') {
-      setVoiceTestStatus(
-        'Configure the optional Neural Voice slot in Nimi Center, or keep using browser Web Speech.'
-      );
+      // Nimi Center drawer handles connection/slot guidance cleanly; no redundant alert.
+      setVoiceTestStatus('');
     } else if (result.status === 'error') {
       setVoiceTestStatus(result.message);
     }
@@ -285,7 +283,6 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
       updateNimiSessionState({
         connected: true,
         viewKey: guard.scope.viewKey,
-        workspaceMode: 'nimi-pc',
         syncState: 'synced',
         lastConfirmedSyncAt: confirmation.updatedAt,
         syncError: null
@@ -533,7 +530,12 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
             {draftBoard && (
               <Paper
                 variant="outlined"
-                style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}
+                style={{
+                  padding: 12,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10
+                }}
               >
                 <div
                   style={{
@@ -550,7 +552,9 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
                       {draftBoard.description} ({draftBoard.tiles.length} tiles)
                     </Typography>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                  >
                     <nimi-model-pill slot-id="pictogram"></nimi-model-pill>
                     <Button
                       variant="contained"
@@ -566,7 +570,8 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))',
+                    gridTemplateColumns:
+                      'repeat(auto-fill, minmax(120px, 1fr))',
                     gap: 8
                   }}
                 >
@@ -744,24 +749,18 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
         {tabIndex === 2 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <Paper variant="outlined" style={{ padding: 14 }}>
-              <Typography variant="subtitle1" gutterBottom>
-                Storage Mode:{' '}
-                <strong>
-                  {sessionState.workspaceMode === 'nimi-pc' &&
-                  sessionState.syncState === 'synced'
-                    ? 'Synced to Nimi PC'
-                    : sessionState.connected
-                      ? 'Connected (unsaved local changes)'
-                      : 'Guest Preview (local browser only)'}
-                </strong>
-              </Typography>
               <Typography variant="body2" color="textSecondary">
-                Custom or edited boards ready to sync: {customBoardCount} · Saved
-                phrases: {sessionState.savedPhrases.length}
+                Custom or edited boards: {customBoardCount} · Saved phrases:{' '}
+                {sessionState.savedPhrases.length}
               </Typography>
               {sessionState.lastConfirmedSyncAt && (
-                <Typography variant="caption" color="textSecondary" display="block">
-                  Last confirmed Nimi PC backup:{' '}
+                <Typography
+                  variant="caption"
+                  color="textSecondary"
+                  display="block"
+                  style={{ marginTop: 4 }}
+                >
+                  Last Nimi PC backup:{' '}
                   {new Date(sessionState.lastConfirmedSyncAt).toLocaleString()}
                 </Typography>
               )}
@@ -776,10 +775,10 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
             </Paper>
 
             <Typography variant="body2" color="textSecondary">
-              Your custom boards, custom AI pictograms, and saved phrases are
-              stored in your personal Nimi PC storage (<code>cboard/v1/boards.json</code>
-              ). Built-in offline symbols stay bundled locally. Guest data stays
-              strictly isolated until you choose to save or import.
+              Save or load your custom boards, custom AI pictograms, and saved
+              phrases in your personal Nimi PC storage (
+              <code>cboard/v1/boards.json</code>). Built-in offline symbols stay
+              bundled locally.
             </Typography>
 
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

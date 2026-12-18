@@ -13,14 +13,14 @@ Cboard AAC is an open-source Augmentative and Alternative Communication (AAC) co
 Connect your Nimi PC in Nimi Center to unlock optional on-demand AI workflows without leaving the communication board:
 
 - **AI Sentence Expander (`composer` slot, required for AI features):** Turn telegraphic pictogram sequences (for example, `I want water please`) into natural, polite, child-friendly, or urgent spoken sentences in the active language, with live streaming and one-tap speech.
-- **Caregiver AI Board Builder (`composer` slot):** Describe any daily routine or scenario (such as *Morning Routine*, *Doctor Visit*, or *Classroom*), generate a complete pictogram board automatically matched against the built-in offline Mulberry symbol library, and open it immediately.
+- **Caregiver AI Board Builder (`composer` slot):** Describe any daily routine or scenario (such as _Morning Routine_, _Doctor Visit_, or _Classroom_), generate a complete pictogram board automatically matched against the built-in offline Mulberry symbol library, and open it immediately.
 - **Neural Voice (`speech` slot, optional):** Speak pictogram phrases and expanded sentences using a neural text-to-speech voice configured in Nimi Center. When disconnected or unset, Cboard automatically falls back to your browser's Web Speech API.
 - **Custom Pictogram Generator (`pictogram` slot, optional):** Generate custom tile illustrations directly inside the Tile Editor or AI Board Builder when a specific person, object, or routine is not in the symbol library.
 
 ## Data & Privacy
 
 - **Guest Preview isolation:** Before connecting to Nimi, all custom boards, tiles, and settings stay strictly in your local browser storage (IndexedDB). No remote Cboard cloud login, analytics, or third-party telemetry is sent.
-- **Nimi PC Managed Storage:** When connected to your Nimi PC, you can save and load your custom boards and saved phrases (`cboard/v1/boards.json` and binary tile assets) in Nimi PC managed storage. Existing guest edits are never merged silently—you will be prompted explicitly once before importing guest boards.
+- **Nimi PC Managed Storage:** When connected to your Nimi PC, you can explicitly save and load your custom boards and saved phrases (`cboard/v1/boards.json` and binary tile assets) in Nimi PC managed storage from Nimi AI Studio. Existing local boards and phrases stay untouched when connecting.
 - **Sign-out cleanup:** Disconnecting or revoking access immediately cancels active AI requests and clears authenticated in-memory caches.
 
 ## Known Limits & Help

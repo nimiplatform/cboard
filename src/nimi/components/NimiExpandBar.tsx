@@ -14,10 +14,7 @@ import StopIcon from '@material-ui/icons/Stop';
 
 import { speak } from '../../providers/SpeechProvider/SpeechProvider.actions';
 import { showNotification } from '../../components/Notifications/Notifications.actions';
-import {
-  expandPictogramSentence,
-  type SentenceTone
-} from '../ai-composer';
+import { expandPictogramSentence, type SentenceTone } from '../ai-composer';
 import {
   addSavedPhrase,
   getNimiSessionState,
@@ -192,15 +189,23 @@ export const NimiExpandBarComponent: React.FC<NimiExpandBarProps> = ({
                 sessionState.sentenceTone === tone.value ? 'primary' : 'default'
               }
               variant={
-                sessionState.sentenceTone === tone.value ? 'default' : 'outlined'
+                sessionState.sentenceTone === tone.value
+                  ? 'default'
+                  : 'outlined'
               }
               onClick={() => setSentenceTone(tone.value)}
             />
           ))}
         </div>
 
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <nimi-model-pill slot-id="composer"></nimi-model-pill>
+        <div
+          style={{
+            marginLeft: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6
+          }}
+        >
           <Tooltip title="Save phrase for quick reuse">
             <IconButton
               size="small"

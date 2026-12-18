@@ -1,18 +1,21 @@
 import {
   getNimiShell,
   isNimiConnectionRequiredResult,
+  isNimiSlotReady,
   NIMI_CONNECTION_REQUIRED_REASON_CODE,
   requireNimiRuntime,
   waitForNimiShell,
   type NimiAppScope,
-  type NimiCenterTarget,
   type NimiRequireRuntimeAction,
   type NimiRequireRuntimeBlockedResult,
   type NimiRequireRuntimeOptions,
   type NimiRequireRuntimeResult,
+  type NimiScopeChangeReason,
   type NimiShellElement,
   type NimiShellSlotState
 } from '@nimiplatform/app-shell';
+
+export { isNimiSlotReady };
 
 export const NIMI_APP_ID = 'io.github.nimiplatform.cboard';
 
@@ -82,7 +85,9 @@ export function getPassiveNimiScope(): NimiAppScope | null {
   return scope;
 }
 
-export function getNimiSlotState(slotId: NimiSlotId): NimiShellSlotState | null {
+export function getNimiSlotState(
+  slotId: NimiSlotId
+): NimiShellSlotState | null {
   const shell = getCboardNimiShell();
   if (!shell || typeof shell.getSlotState !== 'function') {
     return null;
@@ -94,11 +99,8 @@ export function getNimiSlotState(slotId: NimiSlotId): NimiShellSlotState | null 
   }
 }
 
-export function openNimiCenter(target?: NimiCenterTarget): void {
-  const shell = getCboardNimiShell();
-  if (shell && typeof shell.openCenter === 'function') {
-    shell.openCenter(target);
-  }
+export function isCboardSlotReady(slotId: NimiSlotId): boolean {
+  return isNimiSlotReady(getNimiSlotState(slotId));
 }
 
 export type RequireSlotGuardOutcome =
@@ -146,8 +148,42 @@ export async function requireNimiSlot(
   };
 }
 
+export interface NimiScopeChangeDetail {
+  readonly scope: NimiAppScope | null;
+  readonly viewKey: string | null;
+  readonly retained?: boolean;
+  readonly reason?: NimiScopeChangeReason;
+}
+
+/**
+ * Returns true ONLY when a `nimi:scope-change` event with `scope: null`
+ * represents an explicit sign-out, revocation, account switch, or non-retained
+ * disconnect. Transient disconnects (`retained: true` or
+ * `reason: 'transient-disconnect'`) return false so active AAC boards,
+ * output sentence bar, and local drafts are NEVER wiped.
+ */
+export function isExplicitScopeTermination(detail: {
+  readonly scope: NimiAppScope | null;
+  readonly retained?: boolean;
+  readonly reason?: NimiScopeChangeReason | string;
+}): boolean {
+  if (detail.scope !== null) {
+    return false;
+  }
+  if (detail.reason === 'signed-out' || detail.reason === 'revoked') {
+    return true;
+  }
+  if (detail.retained === true || detail.reason === 'transient-disconnect') {
+    return false;
+  }
+  if (detail.reason === 'manual-disconnect' || detail.retained === false) {
+    return true;
+  }
+  return false;
+}
+
 export interface NimiShellEventHandlers {
-  onScopeChange?: (scope: NimiAppScope | null, viewKey: string | null) => void;
+  onScopeChange?: (detail: NimiScopeChangeDetail) => void;
   onRevoked?: (reasonCode?: string) => void;
   onDisconnected?: (manual: boolean, retained: boolean) => void;
   onSlotChange?: (slotId: string, slot: NimiShellSlotState) => void;
@@ -163,13 +199,14 @@ export function subscribeNimiShellEvents(
     handlers.onReady?.(detail?.shell ?? shell);
   };
   const handleScopeChange = (event: Event) => {
-    const detail = (
-      event as CustomEvent<{
-        scope: NimiAppScope | null;
-        viewKey: string | null;
-      }>
-    ).detail;
-    handlers.onScopeChange?.(detail?.scope ?? null, detail?.viewKey ?? null);
+    const detail = (event as CustomEvent<Partial<NimiScopeChangeDetail>>)
+      .detail;
+    handlers.onScopeChange?.({
+      scope: detail?.scope ?? null,
+      viewKey: detail?.viewKey ?? null,
+      retained: detail?.retained,
+      reason: detail?.reason
+    });
   };
   const handleRevoked = (event: Event) => {
     const detail = (event as CustomEvent<{ reasonCode?: string }>).detail;
@@ -177,11 +214,11 @@ export function subscribeNimiShellEvents(
   };
   const handleDisconnected = (event: Event) => {
     const detail = (
-      event as CustomEvent<{ manual: boolean; retained: boolean }>
+      event as CustomEvent<{ manual?: boolean; retained?: boolean }>
     ).detail;
     handlers.onDisconnected?.(
       Boolean(detail?.manual),
-      Boolean(detail?.retained)
+      detail?.retained !== false
     );
   };
   const handleSlotChange = (event: Event) => {
