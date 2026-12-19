@@ -80,6 +80,7 @@ function createFakeScope(overrides?: {
   jobResult?: unknown;
   artifactBytes?: Uint8Array;
   storage?: Record<string, unknown>;
+  aiConfig?: Record<string, unknown>;
   signal?: AbortSignal;
 }): NimiAppScope {
   const controller = new AbortController();
@@ -176,6 +177,7 @@ function createFakeScope(overrides?: {
         }))
       }
     },
+    ...(overrides?.aiConfig ? { aiConfig: overrides.aiConfig } : {}),
     storage: overrides?.storage ?? {
       readJson: vi.fn(),
       writeJson: vi.fn(),
@@ -602,6 +604,247 @@ describe('Cboard Nimi Optional Speech & Pictogram Slots + isNimiSlotReady', () =
     expect(result.mimeType).toBe('image/png');
     expect(result.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
     expect(result.blob.size).toBe(pngHeader.byteLength);
+    expect(scope.client.ai.scenarioJobs.submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        size: '',
+        aspectRatio: '',
+        quality: '',
+        style: ''
+      }),
+      expect.objectContaining({
+        selection: { slotId: 'pictogram' }
+      })
+    );
+  });
+
+  it('omits aspectRatio and sends square pixel size for local SD pictogram profiles', async () => {
+    const pngHeader = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const imageJob = {
+      jobId: 'job-img-sd',
+      scenarioType: 'image-generate',
+      status: 'completed',
+      progressPercent: 100,
+      progressCurrentStep: 1,
+      progressTotalSteps: 1,
+      reasonCode: '',
+      reasonDetail: '',
+      traceId: 'tr-img-sd',
+      createdAt: null,
+      updatedAt: null,
+      artifacts: [
+        {
+          artifactRole: 'primary',
+          artifactId: 'art-img-sd',
+          mimeType: 'image/png',
+          bytes: pngHeader,
+          sizeBytes: pngHeader.byteLength,
+          sha256: 'sha256:png',
+          durationMs: 0,
+          width: 512,
+          height: 512,
+          sampleRateHz: 0,
+          channels: 0
+        }
+      ]
+    };
+
+    const localDefaultScope = createFakeScope({
+      jobResult: imageJob,
+      aiConfig: {
+        get: vi.fn(async () => ({
+          effectiveSelections: [
+            {
+              capabilityContract: 'image.generate',
+              resource: {
+                oneofKind: 'local',
+                local: {
+                  capabilityProfile: {
+                    detail: {
+                      oneofKind: 'image',
+                      image: {
+                        supportedAspectRatios: [],
+                        supportedSizes: []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }))
+      }
+    });
+
+    const localRes = await generateCustomPictogram({
+      label: 'Red apple',
+      requireRuntime: async () => ({ ok: true, scope: localDefaultScope })
+    });
+    expect(localRes.status).toBe('completed');
+    expect(
+      localDefaultScope.client.ai.scenarioJobs.submit
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        size: '512x512',
+        aspectRatio: '',
+        quality: '',
+        style: ''
+      }),
+      expect.objectContaining({ selection: { slotId: 'pictogram' } })
+    );
+
+    const localSizedScope = createFakeScope({
+      jobResult: imageJob,
+      aiConfig: {
+        get: vi.fn(async () => ({
+          effectiveSelections: [
+            {
+              capabilityContract: 'image.generate',
+              capabilityProfile: {
+                detail: {
+                  oneofKind: 'image',
+                  image: {
+                    supportedAspectRatios: [],
+                    supportedSizes: ['1024x1024', '1344x768']
+                  }
+                }
+              }
+            }
+          ]
+        }))
+      }
+    });
+
+    const sizedRes = await generateCustomPictogram({
+      label: 'Red apple',
+      requireRuntime: async () => ({ ok: true, scope: localSizedScope })
+    });
+    expect(sizedRes.status).toBe('completed');
+    expect(localSizedScope.client.ai.scenarioJobs.submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        size: '1024x1024',
+        aspectRatio: '',
+        quality: '',
+        style: ''
+      }),
+      expect.objectContaining({ selection: { slotId: 'pictogram' } })
+    );
+  });
+
+  it('sends aspectRatio 1:1 and clears scale-tier size for cloud pictogram profiles', async () => {
+    const pngHeader = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const imageJob = {
+      jobId: 'job-img-cloud',
+      scenarioType: 'image-generate',
+      status: 'completed',
+      progressPercent: 100,
+      progressCurrentStep: 1,
+      progressTotalSteps: 1,
+      reasonCode: '',
+      reasonDetail: '',
+      traceId: 'tr-img-cloud',
+      createdAt: null,
+      updatedAt: null,
+      artifacts: [
+        {
+          artifactRole: 'primary',
+          artifactId: 'art-img-cloud',
+          mimeType: 'image/png',
+          bytes: pngHeader,
+          sizeBytes: pngHeader.byteLength,
+          sha256: 'sha256:png',
+          durationMs: 0,
+          width: 1024,
+          height: 1024,
+          sampleRateHz: 0,
+          channels: 0
+        }
+      ]
+    };
+
+    const cloudScaleTierScope = createFakeScope({
+      jobResult: imageJob,
+      aiConfig: {
+        get: vi.fn(async () => ({
+          effectiveSelections: [
+            {
+              capabilityContract: 'image.generate',
+              resource: {
+                oneofKind: 'cloud',
+                cloud: {
+                  target: {
+                    capabilityProfile: {
+                      detail: {
+                        oneofKind: 'image',
+                        image: {
+                          supportedAspectRatios: ['1:1', '3:4', '16:9'],
+                          supportedSizes: ['1K', '2K', '4K']
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }))
+      }
+    });
+
+    const scaleTierRes = await generateCustomPictogram({
+      label: 'Green bicycle',
+      requireRuntime: async () => ({ ok: true, scope: cloudScaleTierScope })
+    });
+    expect(scaleTierRes.status).toBe('completed');
+    expect(
+      cloudScaleTierScope.client.ai.scenarioJobs.submit
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        size: '',
+        aspectRatio: '1:1',
+        quality: '',
+        style: ''
+      }),
+      expect.objectContaining({ selection: { slotId: 'pictogram' } })
+    );
+
+    const cloudWith512Scope = createFakeScope({
+      jobResult: imageJob,
+      aiConfig: {
+        get: vi.fn(async () => ({
+          effectiveSelections: [
+            {
+              capabilityContract: 'image.generate',
+              capabilityProfile: {
+                detail: {
+                  oneofKind: 'image',
+                  image: {
+                    supportedAspectRatios: ['1:1', '3:4', '16:9'],
+                    supportedSizes: ['512x512', '1024x1024']
+                  }
+                }
+              }
+            }
+          ]
+        }))
+      }
+    });
+
+    const with512Res = await generateCustomPictogram({
+      label: 'Green bicycle',
+      requireRuntime: async () => ({ ok: true, scope: cloudWith512Scope })
+    });
+    expect(with512Res.status).toBe('completed');
+    expect(
+      cloudWith512Scope.client.ai.scenarioJobs.submit
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        size: '512x512',
+        aspectRatio: '1:1',
+        quality: '',
+        style: ''
+      }),
+      expect.objectContaining({ selection: { slotId: 'pictogram' } })
+    );
   });
 });
 

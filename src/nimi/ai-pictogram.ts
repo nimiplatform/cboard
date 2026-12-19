@@ -1,12 +1,9 @@
+import type { NimiAppScope } from '@nimiplatform/app-shell';
 import {
   awaitScenarioJobTerminal,
   extractPrimaryArtifactBytes
 } from './ai-speech';
-import {
-  NIMI_SLOTS,
-  requireNimiSlot,
-  type GuardRuntimeFn
-} from './runtime';
+import { NIMI_SLOTS, requireNimiSlot, type GuardRuntimeFn } from './runtime';
 
 export interface GeneratePictogramInput {
   readonly label: string;
@@ -27,6 +24,128 @@ export type GeneratePictogramResult =
   | { readonly status: 'cancelled' }
   | { readonly status: 'error'; readonly message: string };
 
+interface ImageSlotCapabilities {
+  readonly supportedAspectRatios: readonly string[];
+  readonly supportedSizes: readonly string[];
+}
+
+interface ResolvedImageSlotProfile {
+  readonly imageCaps: ImageSlotCapabilities | null;
+  readonly isLocal: boolean;
+}
+
+function parsePixelSize(value: string): {
+  readonly width: number;
+  readonly height: number;
+  readonly raw: string;
+} | null {
+  const match = /^(\d+)x(\d+)$/i.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return { width, height, raw: `${width}x${height}` };
+}
+
+function pickSquareSize(supportedSizes: readonly string[]): string {
+  const squares = supportedSizes
+    .map(parsePixelSize)
+    .filter(
+      (entry): entry is NonNullable<typeof entry> =>
+        entry !== null && entry.width === entry.height
+    );
+  if (squares.length === 0) {
+    return '';
+  }
+  const preferred512 = squares.find((entry) => entry.raw === '512x512');
+  if (preferred512) {
+    return preferred512.raw;
+  }
+  const preferred1024 = squares.find((entry) => entry.raw === '1024x1024');
+  if (preferred1024) {
+    return preferred1024.raw;
+  }
+  let best = squares[0];
+  let bestDistance = Math.abs(best.width - 512);
+  for (let i = 1; i < squares.length; i += 1) {
+    const distance = Math.abs(squares[i].width - 512);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = squares[i];
+    }
+  }
+  return best.raw;
+}
+
+async function readImageSlotProfile(
+  scope: NimiAppScope,
+  slotId: string
+): Promise<ResolvedImageSlotProfile> {
+  if (typeof scope.client.aiConfig?.get !== 'function') {
+    return { imageCaps: null, isLocal: false };
+  }
+  try {
+    const snapshot = await scope.client.aiConfig.get({ slotId });
+    const selection =
+      snapshot?.effectiveSelections?.find(
+        (s) => s.capabilityContract === 'image.generate'
+      ) ?? snapshot?.effectiveSelections?.[0];
+    const isLocal = selection?.resource?.oneofKind === 'local';
+    const profile =
+      selection?.capabilityProfile ??
+      (selection?.resource?.oneofKind === 'local'
+        ? selection.resource.local?.capabilityProfile
+        : selection?.resource?.oneofKind === 'cloud'
+          ? selection.resource.cloud?.target?.capabilityProfile
+          : selection?.resource?.oneofKind === 'external'
+            ? selection.resource.external?.target?.capabilityProfile
+            : undefined);
+    const imageCaps =
+      profile?.detail?.oneofKind === 'image' ? profile.detail.image : null;
+    return { imageCaps, isLocal };
+  } catch {
+    return { imageCaps: null, isLocal: false };
+  }
+}
+
+function resolvePictogramDimensions(resolved: ResolvedImageSlotProfile): {
+  readonly size: string;
+  readonly aspectRatio: string;
+} {
+  const supportedRatios = resolved.imageCaps?.supportedAspectRatios ?? [];
+  const supportedSizes = resolved.imageCaps?.supportedSizes ?? [];
+
+  if (supportedRatios.some((ratio) => ratio.trim() === '1:1')) {
+    const has512 = supportedSizes.some(
+      (size) => size.trim().toLowerCase() === '512x512'
+    );
+    return {
+      aspectRatio: '1:1',
+      size: has512 ? '512x512' : ''
+    };
+  }
+
+  const squareSize = pickSquareSize(supportedSizes);
+  if (squareSize) {
+    return { aspectRatio: '', size: squareSize };
+  }
+
+  if (supportedSizes.length === 0 && resolved.isLocal) {
+    return { aspectRatio: '', size: '512x512' };
+  }
+
+  return { aspectRatio: '', size: '' };
+}
+
 function bytesToDataUrl(bytes: Uint8Array, mimeType: string): string {
   let binary = '';
   const chunkSize = 0x8000;
@@ -46,7 +165,10 @@ export async function generateCustomPictogram(
 ): Promise<GeneratePictogramResult> {
   const subject = (input.description?.trim() || input.label.trim()).trim();
   if (!subject) {
-    return { status: 'error', message: 'Enter a tile label or description first.' };
+    return {
+      status: 'error',
+      message: 'Enter a tile label or description first.'
+    };
   }
 
   const guard = await requireNimiSlot(
@@ -77,6 +199,13 @@ export async function generateCustomPictogram(
   ].join(' ');
 
   try {
+    const dimensions = resolvePictogramDimensions(
+      await readImageSlotProfile(scope, NIMI_SLOTS.pictogram)
+    );
+    if (scope.signal.aborted || input.signal?.aborted) {
+      return { status: 'cancelled' };
+    }
+
     const submitted = await scope.client.ai.scenarioJobs.submit(
       {
         type: 'image-generate',
@@ -84,8 +213,8 @@ export async function generateCustomPictogram(
         negativePrompt:
           'text, letters, words, watermark, signature, cluttered background, blurry, photorealistic noise',
         n: 1,
-        size: '512x512',
-        aspectRatio: '1:1',
+        size: dimensions.size,
+        aspectRatio: dimensions.aspectRatio,
         quality: '',
         style: '',
         outputFormat: 'png'
@@ -106,14 +235,19 @@ export async function generateCustomPictogram(
     }
 
     if (terminal.status !== 'completed') {
-      const detail = terminal.reasonDetail || terminal.reasonCode || terminal.status;
+      const detail =
+        terminal.reasonDetail || terminal.reasonCode || terminal.status;
       return {
         status: 'error',
         message: `Pictogram generation failed (${detail})`
       };
     }
 
-    const image = await extractPrimaryArtifactBytes(scope, terminal, 'image/png');
+    const image = await extractPrimaryArtifactBytes(
+      scope,
+      terminal,
+      'image/png'
+    );
     if (!image || image.bytes.byteLength === 0) {
       return {
         status: 'error',
