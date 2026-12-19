@@ -27,6 +27,7 @@ export type GeneratePictogramResult =
 interface ImageSlotCapabilities {
   readonly supportedAspectRatios: readonly string[];
   readonly supportedSizes: readonly string[];
+  readonly supportsNegativePrompt?: boolean;
 }
 
 interface ResolvedImageSlotProfile {
@@ -199,9 +200,8 @@ export async function generateCustomPictogram(
   ].join(' ');
 
   try {
-    const dimensions = resolvePictogramDimensions(
-      await readImageSlotProfile(scope, NIMI_SLOTS.pictogram)
-    );
+    const slotProfile = await readImageSlotProfile(scope, NIMI_SLOTS.pictogram);
+    const dimensions = resolvePictogramDimensions(slotProfile);
     if (scope.signal.aborted || input.signal?.aborted) {
       return { status: 'cancelled' };
     }
@@ -211,7 +211,9 @@ export async function generateCustomPictogram(
         type: 'image-generate',
         prompt,
         negativePrompt:
-          'text, letters, words, watermark, signature, cluttered background, blurry, photorealistic noise',
+          slotProfile.imageCaps?.supportsNegativePrompt === false
+            ? ''
+            : 'text, letters, words, watermark, signature, cluttered background, blurry, photorealistic noise',
         n: 1,
         size: dimensions.size,
         aspectRatio: dimensions.aspectRatio,
