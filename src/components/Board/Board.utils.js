@@ -13,7 +13,8 @@ import {
 
 import ogv from 'ogv';
 if (ogv?.OGVLoader) {
-  ogv.OGVLoader.base = (process.env.PUBLIC_URL || '.') + '/ogv';
+  ogv.OGVLoader.base =
+    process.env.NIMI_OGV_BASE || (process.env.PUBLIC_URL || '.') + '/ogv';
 }
 
 /**

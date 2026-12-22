@@ -1449,7 +1449,7 @@ describe('Cboard Nimi Transient Scope-Change Safety & Explicit Revocation Cleanu
   });
 });
 
-describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & nimi:state-change Reconciliation', () => {
+describe('Cboard @nimiplatform/app-shell@0.28.0 Distinct viewKey Precedence & nimi:state-change Reconciliation', () => {
   type MockShellElement = HTMLElement & {
     ready?: boolean;
     scope?: NimiAppScope | null;
@@ -1463,8 +1463,8 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     identityViewKey?: string;
     accountId?: string;
     runtime: NimiAppSessionSnapshot['runtime'];
-    webView: NimiAppSessionSnapshot['webView'];
-    pendingRevocation?: boolean;
+    view: NimiAppSessionSnapshot['view'];
+    revoked?: boolean;
     issue?: NimiAppSessionSnapshot['issue'];
     busy?: NimiAppSessionSnapshot['busy'];
   }): NimiAppSessionSnapshot {
@@ -1489,12 +1489,14 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
           };
 
     return {
+      webView: null,
+      pendingRevocation: false,
       identity,
       runtime: options.runtime,
       busy: options.busy ?? 'none',
       issue: options.issue ?? null,
-      pendingRevocation: options.pendingRevocation ?? false,
-      webView: options.webView
+      revoked: options.revoked ?? false,
+      view: options.view
     };
   }
 
@@ -1545,7 +1547,7 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const connectedSnap1 = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 }
+      view: { viewKey: 'web-1-1', scope: scope1 }
     });
 
     const shellEl = document.createElement('nimi-shell') as MockShellElement;
@@ -1570,12 +1572,12 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
         : createBlockedResult('disconnected');
     document.body.appendChild(shellEl);
 
-    // Direct helper check: explicit > matching webView > scope.viewKey
+    // Direct helper check: explicit > matching view > scope.viewKey
     expect(resolveStableNimiViewKey(shellEl, scope1, 'web-1-1')).toBe(
       'web-1-1'
     );
     expect(resolveStableNimiViewKey(shellEl, scope1)).toBe('web-1-1');
-    // Non-matching scope must NOT inherit another scope's webView.viewKey
+    // Non-matching scope must NOT inherit another scope's view.viewKey
     expect(resolveStableNimiViewKey(shellEl, scope2)).toBe('connection-2');
 
     const guestBoards = [
@@ -1642,11 +1644,11 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     expect(scope1.client.ai.scenarioJobs.submit).toHaveBeenCalledTimes(1);
     expect(getSpeechAudioCacheSize()).toBe(1);
 
-    // 3. Retained transient disconnect on Hosted Web (webView remains 'web-1-1', scope becomes null)
+    // 3. Retained transient disconnect on Hosted Web (view remains 'web-1-1', scope becomes null)
     const transientSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'recovering' },
-      webView: { viewKey: 'web-1-1', scope: null }
+      view: { viewKey: 'web-1-1', scope: null }
     });
     shellEl.scope = null;
     shellEl.snapshot = transientSnap;
@@ -1686,11 +1688,11 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
       )
     ).toBe(true);
 
-    // 4. Reconnect with new connection scope ('connection-2') under SAME webView ('web-1-1')
+    // 4. Reconnect with new connection scope ('connection-2') under SAME view ('web-1-1')
     const reconnectedSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'connected', scope: scope2 },
-      webView: { viewKey: 'web-1-1', scope: scope2 }
+      view: { viewKey: 'web-1-1', scope: scope2 }
     });
     shellEl.scope = scope2;
     shellEl.snapshot = reconnectedSnap;
@@ -1746,7 +1748,7 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
       identityViewKey: 'identity-1',
       accountId: 'acct-1',
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 }
+      view: { viewKey: 'web-1-1', scope: scope1 }
     });
 
     const shellEl = document.createElement('nimi-shell') as MockShellElement;
@@ -1781,7 +1783,7 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
       identityViewKey: 'identity-2',
       accountId: 'acct-2',
       runtime: { status: 'connected', scope: scope2 },
-      webView: { viewKey: 'web-2-1', scope: scope2 }
+      view: { viewKey: 'web-2-1', scope: scope2 }
     });
     shellEl.scope = scope2;
     shellEl.snapshot = snap2;
@@ -1821,12 +1823,12 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     ).toBe(false);
   });
 
-  it('keeps Desktop (webView: null) connect + same-tick nimi:state-change consistent without teardown or viewKey mismatch', async () => {
+  it('keeps Desktop (scope-backed view) connect + same-tick nimi:state-change consistent without teardown or viewKey mismatch', async () => {
     const scope1 = createFakeScope({ viewKey: 'connection-1' });
     const desktopSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'connected', scope: scope1 },
-      webView: null
+      view: { viewKey: scope1.viewKey, scope: scope1 }
     });
 
     const shellEl = document.createElement('nimi-shell') as MockShellElement;
@@ -1835,7 +1837,7 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     shellEl.snapshot = createSnapshot({
       identityStatus: 'signed-out',
       runtime: { status: 'disconnected' },
-      webView: null
+      view: null
     });
     document.body.appendChild(shellEl);
 
@@ -1904,7 +1906,7 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const connectedSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 }
+      view: { viewKey: 'web-1-1', scope: scope1 }
     });
 
     const shellEl = document.createElement('nimi-shell') as MockShellElement;
@@ -1931,7 +1933,7 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const manualDisconnectSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'disconnected', reason: 'manual-disconnect' },
-      webView: null
+      view: null
     });
     shellEl.scope = null;
     shellEl.snapshot = manualDisconnectSnap;
@@ -1977,8 +1979,8 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const signedOutSnap = createSnapshot({
       identityStatus: 'signed-out',
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
-      pendingRevocation: false,
+      view: null,
+      revoked: false,
       issue: null
     });
     shellEl.snapshot = signedOutSnap;
@@ -2001,12 +2003,12 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     expect(afterSignedOut.syncError).toBeNull();
   });
 
-  it('checks pendingRevocation & revocation reason codes before explicit signed-out, and clears revocation latch on nimi:state-change-only explicit signed-out', async () => {
+  it('checks revoked & revocation reason codes before explicit signed-out, and clears revocation latch on nimi:state-change-only explicit signed-out', async () => {
     const scope1 = createFakeScope({ viewKey: 'connection-1' });
     const connectedSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'connected', scope: scope1 },
-      webView: { viewKey: 'web-1-1', scope: scope1 }
+      view: { viewKey: 'web-1-1', scope: scope1 }
     });
 
     const shellEl = document.createElement('nimi-shell') as MockShellElement;
@@ -2036,8 +2038,8 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const revokedSnap = createSnapshot({
       identityViewKey: 'identity-1',
       runtime: { status: 'unavailable' },
-      webView: null,
-      pendingRevocation: false,
+      view: null,
+      revoked: true,
       issue: {
         area: 'runtime',
         reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
@@ -2081,12 +2083,12 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     expect(getNimiSessionState().workspaceMode).toBe('guest');
     expect(getNimiSessionState().viewKey).toBeNull();
 
-    // 2. Failed sign-out: runtime.reason === 'signed-out' WITH pendingRevocation: true -> MUST stay latched!
+    // 2. Failed sign-out: runtime.reason === 'signed-out' WITH revoked: true -> MUST stay latched!
     const pendingRevocationSnap = createSnapshot({
       identityStatus: 'signed-out',
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
-      pendingRevocation: true,
+      view: null,
+      revoked: true,
       issue: {
         area: 'identity',
         reasonCode: 'NETWORK_ERROR',
@@ -2109,8 +2111,8 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const revokedReasonSignedOutSnap = createSnapshot({
       identityStatus: 'signed-out',
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
-      pendingRevocation: false,
+      view: null,
+      revoked: true,
       issue: {
         area: 'runtime',
         reasonCode: 'RUNTIME_CLIENT_NOT_ADMITTED',
@@ -2136,8 +2138,8 @@ describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & ni
     const cleanSignedOutSnap = createSnapshot({
       identityStatus: 'signed-out',
       runtime: { status: 'disconnected', reason: 'signed-out' },
-      webView: null,
-      pendingRevocation: false,
+      view: null,
+      revoked: false,
       issue: null
     });
     shellEl.snapshot = cleanSignedOutSnap;

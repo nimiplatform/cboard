@@ -80,7 +80,7 @@ export const NimiRuntimeBridgeComponent: React.FC<NimiRuntimeBridgeProps> = ({
 
   const reconcileSnapshot = React.useCallback(
     (snapshot: NimiAppSessionSnapshot) => {
-      // Check pendingRevocation and revocation reason codes BEFORE explicit
+      // A revoked session takes precedence over connection and sign-out events.
       // signed-out, because a failed sign-out preserves `runtime.reason =
       // 'signed-out'` while latching `pendingRevocation: true`.
       if (isSnapshotRevoked(snapshot)) {
@@ -99,13 +99,13 @@ export const NimiRuntimeBridgeComponent: React.FC<NimiRuntimeBridgeProps> = ({
       const snapshotScope =
         snapshot.runtime.status === 'connected'
           ? snapshot.runtime.scope
-          : (snapshot.webView?.scope ?? null);
+          : (snapshot.view?.scope ?? null);
 
       if (snapshotScope && !snapshotScope.signal.aborted) {
         const resolvedViewKey = resolveStableNimiViewKey(
           { snapshot, scope: snapshotScope },
           snapshotScope,
-          snapshot.webView?.viewKey
+          snapshot.view?.viewKey
         );
         handleScopeConnected(snapshotScope, resolvedViewKey);
         return;
@@ -130,13 +130,13 @@ export const NimiRuntimeBridgeComponent: React.FC<NimiRuntimeBridgeProps> = ({
 
       const current = getNimiSessionState();
       const prevViewKey = current.viewKey;
-      const snapshotViewKey = snapshot.webView?.viewKey ?? null;
+      const snapshotViewKey = snapshot.view?.viewKey ?? null;
       if (prevViewKey && snapshotViewKey && snapshotViewKey !== prevViewKey) {
         handleExplicitTeardown();
         return;
       }
 
-      if (snapshot.webView) {
+      if (snapshot.view) {
         handleTransientDisconnect();
         return;
       }

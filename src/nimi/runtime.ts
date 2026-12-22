@@ -151,27 +151,18 @@ export async function requireNimiSlot(
 
 export type NimiViewKeyShellLike = Pick<NimiShellElement, 'scope' | 'snapshot'>;
 
-const NIMI_REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED'
-]);
-
 function normalizeNonEmptyViewKey(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
 /**
- * Resolves the stable view key with `@nimiplatform/app-shell@0.27.0`
+ * Resolves the stable view key with `@nimiplatform/app-shell@0.28.0`
  * precedence: `explicitViewKey ?? matchingWebViewViewKey ?? scope?.viewKey ?? null`.
  *
- * - On Hosted Web, `snapshot.webView.viewKey` (`"web-1-1"`) remains stable
+ * - On Hosted Web, `snapshot.view.viewKey` (`"web-1-1"`) remains stable
  *   across transient disconnects and reconnects even though `scope.viewKey`
  *   increments per connection (`"connection-1"` -> `"connection-2"`).
- * - On Desktop, `snapshot.webView` is `null` and `scope.viewKey` is used.
+ * - On Desktop, `snapshot.view` is `null` and `scope.viewKey` is used.
  */
 export function resolveStableNimiViewKey(
   shell: Partial<NimiViewKeyShellLike> | null | undefined,
@@ -183,7 +174,7 @@ export function resolveStableNimiViewKey(
     return normalizedExplicit;
   }
 
-  const webView = shell?.snapshot?.webView ?? null;
+  const webView = shell?.snapshot?.view ?? null;
   const webViewKey = normalizeNonEmptyViewKey(webView?.viewKey);
   let matchingWebViewViewKey: string | null = null;
   if (webViewKey) {
@@ -209,25 +200,10 @@ export function resolveStableNimiViewKey(
   );
 }
 
-export function isRevocationReasonCode(
-  reasonCode: string | null | undefined
-): boolean {
-  return (
-    typeof reasonCode === 'string' &&
-    NIMI_REVOCATION_REASON_CODES.has(reasonCode)
-  );
-}
-
 export function isSnapshotRevoked(
   snapshot: NimiAppSessionSnapshot | null | undefined
 ): boolean {
-  if (!snapshot) {
-    return false;
-  }
-  return (
-    Boolean(snapshot.pendingRevocation) ||
-    isRevocationReasonCode(snapshot.issue?.reasonCode)
-  );
+  return snapshot?.revoked === true;
 }
 
 export function isExplicitSignedOutSnapshot(

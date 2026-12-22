@@ -46,7 +46,7 @@ function shouldCopyPublicFile(relPosix) {
   );
 }
 
-function copyFilteredPublicAssets(srcRoot, destRoot) {
+function copyFilteredPublicAssets(srcRoot, destRoot, ogvDir) {
   function walk(currentSrc, currentDest, relBase) {
     const entries = fs.readdirSync(currentSrc, { withFileTypes: true });
     for (const entry of entries) {
@@ -55,7 +55,10 @@ function copyFilteredPublicAssets(srcRoot, destRoot) {
         continue;
       }
       const srcPath = path.join(currentSrc, entry.name);
-      const destPath = path.join(currentDest, entry.name);
+      const destPath = path.join(
+        currentDest,
+        relPosix === 'ogv' ? ogvDir : entry.name
+      );
       if (entry.isDirectory()) {
         fs.mkdirSync(destPath, { recursive: true });
         walk(srcPath, destPath, relPosix);
@@ -104,12 +107,12 @@ function jsxInJsPlugin() {
  * Serves public/ during Vite dev (matching relative ./symbols/... requests)
  * and copies budget-optimized public assets into outDir on build.
  */
-function cboardPublicAssetsPlugin(outDir) {
+function cboardPublicAssetsPlugin(outDir, ogvDir) {
   return {
     name: 'cboard-public-assets',
     closeBundle() {
       if (fs.existsSync(outDir)) {
-        copyFilteredPublicAssets(publicDir, outDir);
+        copyFilteredPublicAssets(publicDir, outDir, ogvDir);
       }
     }
   };
@@ -123,6 +126,9 @@ export default defineConfig(({ mode, command }) => {
     repoRoot,
     isWebCarrier ? 'dist-web' : 'dist/renderer'
   );
+  const ogvDir = isWebRelease
+    ? `_releases/${process.env.NIMI_WEB_VERSION || JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).version}/ogv`
+    : 'ogv';
   const isProd = command === 'build';
 
   return {
@@ -138,13 +144,16 @@ export default defineConfig(({ mode, command }) => {
       react({
         include: /\.(jsx|tsx)$/
       }),
-      ...(command === 'build' ? [cboardPublicAssetsPlugin(outDir)] : [])
+      ...(command === 'build' ? [cboardPublicAssetsPlugin(outDir, ogvDir)] : [])
     ],
     define: {
       'process.env.NODE_ENV': JSON.stringify(
         isProd ? 'production' : 'development'
       ),
       'process.env.PUBLIC_URL': JSON.stringify('.'),
+      'process.env.NIMI_OGV_BASE': JSON.stringify(
+        isWebRelease ? '/' + ogvDir : './ogv'
+      ),
       'process.env.REACT_APP_VERSION': JSON.stringify('0.1.1-nimi'),
       'process.env.REACT_APP_DEV_API_URL': JSON.stringify(''),
       'process.env.REACT_APP_AZURE_INST_KEY': JSON.stringify(''),

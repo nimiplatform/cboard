@@ -118,7 +118,7 @@ const requiredPaths = [
   'symbols/arasaac',
   'symbols/cboard',
   'images',
-  'ogv'
+  `_releases/${bundleVersion}/ogv`
 ];
 
 for (const rel of requiredPaths) {
