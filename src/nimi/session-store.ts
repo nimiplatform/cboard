@@ -16,6 +16,7 @@ export type NimiStudioTab = 'builder' | 'voice' | 'sync';
 export interface NimiSessionUiState {
   readonly connected: boolean;
   readonly viewKey: string | null;
+  readonly revoked: boolean;
   readonly workspaceMode: 'guest' | 'nimi-pc';
   readonly syncState: NimiSyncState;
   readonly lastConfirmedSyncAt: string | null;
@@ -94,6 +95,7 @@ const initialPrefs = readGuestPrefs();
 let currentState: NimiSessionUiState = {
   connected: false,
   viewKey: null,
+  revoked: false,
   workspaceMode: 'guest',
   syncState: 'guest-local',
   lastConfirmedSyncAt: null,
@@ -259,7 +261,9 @@ export function handleTransientDisconnect(): void {
  * were explicitly loaded into the workspace; local boards & phrases are never
  * wiped when the user was working locally.
  */
-export function cleanupAuthenticatedSessionState(): {
+export function cleanupAuthenticatedSessionState(options?: {
+  readonly revoked?: boolean;
+}): {
   restoreGuestBoards: Record<string, unknown>[] | null;
   restoreGuestActiveBoardId: string | null;
 } {
@@ -267,6 +271,8 @@ export function cleanupAuthenticatedSessionState(): {
   clearSpeechAudioCache();
   clearNimiAssetCache();
 
+  const nextRevoked =
+    options?.revoked !== undefined ? options.revoked : currentState.revoked;
   const wasAuthenticatedWorkspace = currentState.workspaceMode === 'nimi-pc';
   const snapshot = wasAuthenticatedWorkspace
     ? consumeGuestBoardsSnapshot()
@@ -277,6 +283,7 @@ export function cleanupAuthenticatedSessionState(): {
     updateNimiSessionState({
       connected: false,
       viewKey: null,
+      revoked: nextRevoked,
       workspaceMode: 'guest',
       syncState: 'guest-local',
       lastConfirmedSyncAt: null,
@@ -285,10 +292,18 @@ export function cleanupAuthenticatedSessionState(): {
       sentenceTone: guestPrefs.sentenceTone,
       savedPhrases: readGuestLocalPhrases()
     });
-  } else {
+  } else if (
+    currentState.connected ||
+    currentState.viewKey !== null ||
+    currentState.revoked !== nextRevoked ||
+    currentState.syncState !== 'guest-local' ||
+    currentState.lastConfirmedSyncAt !== null ||
+    currentState.syncError !== null
+  ) {
     updateNimiSessionState({
       connected: false,
       viewKey: null,
+      revoked: nextRevoked,
       workspaceMode: 'guest',
       syncState: 'guest-local',
       lastConfirmedSyncAt: null,
@@ -302,10 +317,26 @@ export function cleanupAuthenticatedSessionState(): {
   };
 }
 
-export function markConnectedScope(scope: NimiAppScope): void {
+export function markConnectedScope(
+  scope: NimiAppScope,
+  resolvedViewKey?: string | null
+): void {
+  const nextViewKey =
+    typeof resolvedViewKey === 'string' && resolvedViewKey.trim().length > 0
+      ? resolvedViewKey
+      : scope.viewKey;
+  if (
+    currentState.connected &&
+    currentState.viewKey === nextViewKey &&
+    !currentState.revoked &&
+    currentState.syncError === null
+  ) {
+    return;
+  }
   updateNimiSessionState({
     connected: true,
-    viewKey: scope.viewKey,
+    viewKey: nextViewKey,
+    revoked: false,
     syncError: null
   });
 }
@@ -318,6 +349,7 @@ export function resetSessionStoreForTests(): void {
   currentState = {
     connected: false,
     viewKey: null,
+    revoked: false,
     workspaceMode: 'guest',
     syncState: 'guest-local',
     lastConfirmedSyncAt: null,

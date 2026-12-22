@@ -1,10 +1,12 @@
 import { isNimiSlotReady, type NimiAppScope } from '@nimiplatform/app-shell';
 import type { NimiLocalAppScenarioJob } from '@nimiplatform/sdk/app';
 import {
+  getCboardNimiShell,
   getNimiSlotState,
   NIMI_SLOTS,
   registerActiveOperation,
   requireNimiSlot,
+  resolveStableNimiViewKey,
   type GuardRuntimeFn
 } from './runtime';
 
@@ -151,6 +153,12 @@ export async function synthesizeNimiSpeech(
   }
 
   const interactive = Boolean(input.interactive);
+  if (!interactive && !input.requireRuntime) {
+    const shell = getCboardNimiShell();
+    if (!shell?.ready || !shell.scope || shell.scope.signal.aborted) {
+      return { status: 'fallback', reason: 'disconnected' };
+    }
+  }
   const guard = await requireNimiSlot(
     {
       feature: 'Neural Voice',
@@ -185,7 +193,9 @@ export async function synthesizeNimiSpeech(
       : { status: 'fallback', reason: 'slot-unconfigured' };
   }
   const voiceId = slotState?.voiceId?.trim() || '';
-  const cacheKey = `${scope.viewKey}|${language}|${speed.toFixed(2)}|${voiceId}|${text}`;
+  const stableViewKey =
+    resolveStableNimiViewKey(getCboardNimiShell(), scope) ?? scope.viewKey;
+  const cacheKey = `${stableViewKey}|${language}|${speed.toFixed(2)}|${voiceId}|${text}`;
   const cached = audioCache.get(cacheKey);
   if (cached) {
     return {

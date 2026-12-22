@@ -1,6 +1,7 @@
 import shortid from 'shortid';
 import type { NimiLocalAppTextMessage } from '@nimiplatform/sdk/app';
 import {
+  getCboardNimiShell,
   NIMI_SLOTS,
   registerActiveOperation,
   requireNimiSlot,
@@ -15,6 +16,7 @@ export interface ExpandSentenceInput {
   readonly language: string;
   readonly tone?: SentenceTone;
   readonly context?: string;
+  readonly silent?: boolean;
   readonly onDelta?: (partialText: string) => void;
   readonly signal?: AbortSignal;
   readonly requireRuntime?: GuardRuntimeFn;
@@ -30,7 +32,8 @@ const TONE_GUIDANCE: Record<SentenceTone, string> = {
   natural: 'natural, clear, everyday spoken style',
   polite: 'warm, polite, courteous spoken style',
   'child-friendly': 'simple, gentle, child-friendly spoken style',
-  urgent: 'direct, concise, urgent spoken style so a caregiver notices immediately'
+  urgent:
+    'direct, concise, urgent spoken style so a caregiver notices immediately'
 };
 
 export async function expandPictogramSentence(
@@ -44,11 +47,19 @@ export async function expandPictogramSentence(
     return { status: 'error', message: 'Add at least one pictogram first.' };
   }
 
+  if (input.silent && !input.requireRuntime) {
+    const shell = getCboardNimiShell();
+    if (!shell?.ready || !shell.scope || shell.scope.signal.aborted) {
+      return { status: 'connection-required', reason: 'disconnected' };
+    }
+  }
+
   const guard = await requireNimiSlot(
     {
       feature: 'AI Sentence Expander',
       action: 'ai',
-      slotId: NIMI_SLOTS.composer
+      slotId: NIMI_SLOTS.composer,
+      ...(input.silent !== undefined ? { silent: input.silent } : {})
     },
     input.requireRuntime
   );
@@ -256,7 +267,10 @@ export async function generateCaregiverBoard(
 ): Promise<GenerateBoardResult> {
   const scenario = input.scenario.trim();
   if (!scenario) {
-    return { status: 'error', message: 'Describe a routine or scenario first.' };
+    return {
+      status: 'error',
+      message: 'Describe a routine or scenario first.'
+    };
   }
 
   const guard = await requireNimiSlot(
@@ -280,7 +294,10 @@ export async function generateCaregiverBoard(
     return { status: 'cancelled' };
   }
 
-  const tileCount = Math.max(4, Math.min(20, Math.round(input.tileCount ?? 12)));
+  const tileCount = Math.max(
+    4,
+    Math.min(20, Math.round(input.tileCount ?? 12))
+  );
   const language = (input.language || 'en-US').trim();
 
   const messages: NimiLocalAppTextMessage[] = [
@@ -299,7 +316,9 @@ export async function generateCaregiverBoard(
       role: 'user',
       text: [
         `Scenario / daily routine: ${scenario}`,
-        input.audience?.trim() ? `Communicator profile: ${input.audience.trim()}` : ''
+        input.audience?.trim()
+          ? `Communicator profile: ${input.audience.trim()}`
+          : ''
       ]
         .filter(Boolean)
         .join('\n')
@@ -359,7 +378,9 @@ export async function generateCaregiverBoard(
     }
 
     const spec = parseGeneratedBoardJson(raw);
-    const rawTiles = Array.isArray(spec.tiles) ? (spec.tiles as RawBoardTileSpec[]) : [];
+    const rawTiles = Array.isArray(spec.tiles)
+      ? (spec.tiles as RawBoardTileSpec[])
+      : [];
     if (rawTiles.length === 0) {
       return {
         status: 'error',
@@ -369,8 +390,7 @@ export async function generateCaregiverBoard(
 
     const tiles: GeneratedBoardTile[] = [];
     for (const item of rawTiles.slice(0, 24)) {
-      const label =
-        typeof item?.label === 'string' ? item.label.trim() : '';
+      const label = typeof item?.label === 'string' ? item.label.trim() : '';
       if (!label) continue;
       const vocalization =
         typeof item?.vocalization === 'string' && item.vocalization.trim()

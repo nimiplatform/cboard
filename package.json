@@ -85,8 +85,8 @@
     "shortid": "^2.2.17",
     "swiper": "^6.8.4",
     "yup": "^0.32.11",
-    "@nimiplatform/sdk": "^0.26.0",
-    "@nimiplatform/app-shell": "^0.26.0"
+    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.27.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.5.2",
@@ -120,7 +120,7 @@
     "source-map-explorer": "^2.5.3",
     "sw-precache": "^5.2.1",
     "typescript": "^4.9.5",
-    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/app-tools": "^0.18.0",
     "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "jest": {
@@ -154,6 +154,7 @@
     "dev:web": "node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 4420 --strictPort",
     "build": "node node_modules/vite/bin/vite.js build",
     "build:web": "node node_modules/vite/bin/vite.js build --mode web",
+    "build:web:release": "node scripts/build-web-release.mjs",
     "check": "nimi-app check",
     "sync": "nimi-app sync",
     "pack": "nimi-app pack",

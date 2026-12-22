@@ -6,6 +6,7 @@ import {
   requireNimiRuntime,
   waitForNimiShell,
   type NimiAppScope,
+  type NimiAppSessionSnapshot,
   type NimiRequireRuntimeAction,
   type NimiRequireRuntimeBlockedResult,
   type NimiRequireRuntimeOptions,
@@ -148,6 +149,100 @@ export async function requireNimiSlot(
   };
 }
 
+export type NimiViewKeyShellLike = Pick<NimiShellElement, 'scope' | 'snapshot'>;
+
+const NIMI_REVOCATION_REASON_CODES = new Set([
+  'RUNTIME_CLIENT_SOURCE_PAUSED',
+  'RUNTIME_CLIENT_NOT_ADMITTED',
+  'SOURCE_NOT_ALLOWED',
+  'RUNTIME_CLIENT_CONTEXT_INVALID',
+  'PRIMARY_RUNTIME_BINDING_CHANGED',
+  'RUNTIME_CLIENT_SOURCE_CHANGED'
+]);
+
+function normalizeNonEmptyViewKey(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
+}
+
+/**
+ * Resolves the stable view key with `@nimiplatform/app-shell@0.27.0`
+ * precedence: `explicitViewKey ?? matchingWebViewViewKey ?? scope?.viewKey ?? null`.
+ *
+ * - On Hosted Web, `snapshot.webView.viewKey` (`"web-1-1"`) remains stable
+ *   across transient disconnects and reconnects even though `scope.viewKey`
+ *   increments per connection (`"connection-1"` -> `"connection-2"`).
+ * - On Desktop, `snapshot.webView` is `null` and `scope.viewKey` is used.
+ */
+export function resolveStableNimiViewKey(
+  shell: Partial<NimiViewKeyShellLike> | null | undefined,
+  scope: NimiAppScope | null | undefined,
+  explicitViewKey?: string | null
+): string | null {
+  const normalizedExplicit = normalizeNonEmptyViewKey(explicitViewKey);
+  if (normalizedExplicit) {
+    return normalizedExplicit;
+  }
+
+  const webView = shell?.snapshot?.webView ?? null;
+  const webViewKey = normalizeNonEmptyViewKey(webView?.viewKey);
+  let matchingWebViewViewKey: string | null = null;
+  if (webViewKey) {
+    if (!scope) {
+      matchingWebViewViewKey = webViewKey;
+    } else if (webView?.scope) {
+      if (webView.scope === scope || webView.scope.viewKey === scope.viewKey) {
+        matchingWebViewViewKey = webViewKey;
+      }
+    } else {
+      const activeScope =
+        shell?.snapshot?.runtime?.status === 'connected'
+          ? shell.snapshot.runtime.scope
+          : (shell?.scope ?? null);
+      if (activeScope === scope || activeScope?.viewKey === scope.viewKey) {
+        matchingWebViewViewKey = webViewKey;
+      }
+    }
+  }
+
+  return (
+    matchingWebViewViewKey ?? normalizeNonEmptyViewKey(scope?.viewKey) ?? null
+  );
+}
+
+export function isRevocationReasonCode(
+  reasonCode: string | null | undefined
+): boolean {
+  return (
+    typeof reasonCode === 'string' &&
+    NIMI_REVOCATION_REASON_CODES.has(reasonCode)
+  );
+}
+
+export function isSnapshotRevoked(
+  snapshot: NimiAppSessionSnapshot | null | undefined
+): boolean {
+  if (!snapshot) {
+    return false;
+  }
+  return (
+    Boolean(snapshot.pendingRevocation) ||
+    isRevocationReasonCode(snapshot.issue?.reasonCode)
+  );
+}
+
+export function isExplicitSignedOutSnapshot(
+  snapshot: NimiAppSessionSnapshot | null | undefined
+): boolean {
+  if (!snapshot) {
+    return false;
+  }
+  return (
+    snapshot.identity.status === 'signed-out' &&
+    snapshot.runtime.status === 'disconnected' &&
+    snapshot.runtime.reason === 'signed-out'
+  );
+}
+
 export interface NimiScopeChangeDetail {
   readonly scope: NimiAppScope | null;
   readonly viewKey: string | null;
@@ -176,7 +271,11 @@ export function isExplicitScopeTermination(detail: {
   if (detail.retained === true || detail.reason === 'transient-disconnect') {
     return false;
   }
-  if (detail.reason === 'manual-disconnect' || detail.retained === false) {
+  if (
+    detail.reason === 'manual-disconnect' ||
+    detail.reason === 'session-changed' ||
+    detail.retained === false
+  ) {
     return true;
   }
   return false;
@@ -184,6 +283,7 @@ export function isExplicitScopeTermination(detail: {
 
 export interface NimiShellEventHandlers {
   onScopeChange?: (detail: NimiScopeChangeDetail) => void;
+  onStateChange?: (snapshot: NimiAppSessionSnapshot) => void;
   onRevoked?: (reasonCode?: string) => void;
   onDisconnected?: (manual: boolean, retained: boolean) => void;
   onSlotChange?: (slotId: string, slot: NimiShellSlotState) => void;
@@ -201,12 +301,21 @@ export function subscribeNimiShellEvents(
   const handleScopeChange = (event: Event) => {
     const detail = (event as CustomEvent<Partial<NimiScopeChangeDetail>>)
       .detail;
+    const scope = detail?.scope ?? null;
     handlers.onScopeChange?.({
-      scope: detail?.scope ?? null,
-      viewKey: detail?.viewKey ?? null,
+      scope,
+      viewKey: resolveStableNimiViewKey(shell, scope, detail?.viewKey),
       retained: detail?.retained,
       reason: detail?.reason
     });
+  };
+  const handleStateChange = (event: Event) => {
+    const detail = (event as CustomEvent<{ snapshot?: NimiAppSessionSnapshot }>)
+      .detail;
+    const snapshot = detail?.snapshot ?? shell.snapshot;
+    if (snapshot) {
+      handlers.onStateChange?.(snapshot);
+    }
   };
   const handleRevoked = (event: Event) => {
     const detail = (event as CustomEvent<{ reasonCode?: string }>).detail;
@@ -216,10 +325,9 @@ export function subscribeNimiShellEvents(
     const detail = (
       event as CustomEvent<{ manual?: boolean; retained?: boolean }>
     ).detail;
-    handlers.onDisconnected?.(
-      Boolean(detail?.manual),
-      detail?.retained !== false
-    );
+    const manual = Boolean(detail?.manual);
+    const retained = detail?.retained ?? !manual;
+    handlers.onDisconnected?.(manual, retained);
   };
   const handleSlotChange = (event: Event) => {
     const detail = (
@@ -232,6 +340,7 @@ export function subscribeNimiShellEvents(
 
   shell.addEventListener('nimi:ready', handleReady);
   shell.addEventListener('nimi:scope-change', handleScopeChange);
+  shell.addEventListener('nimi:state-change', handleStateChange);
   shell.addEventListener('nimi:revoked', handleRevoked);
   shell.addEventListener('nimi:disconnected', handleDisconnected);
   shell.addEventListener('nimi:slot-change', handleSlotChange);
@@ -239,6 +348,7 @@ export function subscribeNimiShellEvents(
   return () => {
     shell.removeEventListener('nimi:ready', handleReady);
     shell.removeEventListener('nimi:scope-change', handleScopeChange);
+    shell.removeEventListener('nimi:state-change', handleStateChange);
     shell.removeEventListener('nimi:revoked', handleRevoked);
     shell.removeEventListener('nimi:disconnected', handleDisconnected);
     shell.removeEventListener('nimi:slot-change', handleSlotChange);

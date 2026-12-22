@@ -1,12 +1,14 @@
+import 'fake-indexeddb/auto';
 import fs from 'node:fs';
 import path from 'node:path';
 import React from 'react';
-import { render, cleanup, act } from '@testing-library/react';
+import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isNimiSlotReady,
   NIMI_CONNECTION_REQUIRED_REASON_CODE,
   type NimiAppScope,
+  type NimiAppSessionSnapshot,
   type NimiRequireRuntimeOptions,
   type NimiRequireRuntimeResult,
   type NimiShellSlotState
@@ -41,7 +43,8 @@ import {
   isExplicitScopeTermination,
   NIMI_SLOTS,
   registerActiveOperation,
-  requireNimiSlot
+  requireNimiSlot,
+  resolveStableNimiViewKey
 } from './runtime';
 import {
   addSavedPhrase,
@@ -49,10 +52,12 @@ import {
   cleanupAuthenticatedSessionState,
   getNimiSessionState,
   handleTransientDisconnect,
+  openNimiStudio,
   resetSessionStoreForTests,
   updateNimiSessionState
 } from './session-store';
 import { NimiRuntimeBridgeComponent } from './components/NimiRuntimeBridge';
+import { NimiStudioDialogComponent } from './components/NimiStudioDialog';
 
 function createBlockedResult(
   reason: 'signed-out' | 'disconnected' | 'slot-unconfigured' = 'signed-out',
@@ -1043,6 +1048,19 @@ describe('Cboard Nimi Transient Scope-Change Safety & Explicit Revocation Cleanu
         reason: 'manual-disconnect'
       })
     ).toBe(true);
+    expect(
+      isExplicitScopeTermination({
+        scope: null,
+        retained: false,
+        reason: 'session-changed'
+      })
+    ).toBe(true);
+    expect(
+      isExplicitScopeTermination({
+        scope: null,
+        reason: 'session-changed'
+      })
+    ).toBe(true);
   });
 
   it('preserves active AAC boards, output sentence bar, and saved phrases on transient disconnect', async () => {
@@ -1264,5 +1282,880 @@ describe('Cboard Nimi Transient Scope-Change Safety & Explicit Revocation Cleanu
     expect(cancelSpy).toHaveBeenCalledTimes(1);
     expect(getNimiSessionState().connected).toBe(false);
     expect(getNimiSessionState().viewKey).toBeNull();
+  });
+
+  it('cleans up private account caches and restores guest boards when viewKey switches across accounts', async () => {
+    const shellEl = document.createElement('nimi-shell') as HTMLElement & {
+      ready?: boolean;
+      scope?: NimiAppScope | null;
+    };
+    shellEl.ready = true;
+    shellEl.scope = null;
+    document.body.appendChild(shellEl);
+
+    const dispatch = vi.fn();
+    render(React.createElement(NimiRuntimeBridgeComponent, { dispatch }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const guestBoards = [{ id: 'guest_base', name: 'Guest Base', tiles: [] }];
+    captureGuestBoardsSnapshot(guestBoards, 'guest_base');
+    updateNimiSessionState({
+      connected: true,
+      viewKey: 'view-account-A',
+      workspaceMode: 'nimi-pc',
+      syncState: 'synced',
+      lastConfirmedSyncAt: '2026-01-01T00:00:00.000Z'
+    });
+    addSavedPhrase('Account A private phrase', 'en-US');
+
+    const cancelSpy = vi.fn();
+    registerActiveOperation(cancelSpy);
+
+    const scopeB = createFakeScope({ viewKey: 'view-account-B' });
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: scopeB,
+            viewKey: scopeB.viewKey,
+            retained: false,
+            reason: 'connected'
+          }
+        })
+      );
+    });
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: NIMI_REPLACE_BOARDS,
+      boards: guestBoards,
+      activeBoardId: 'guest_base'
+    });
+    const afterSwitch = getNimiSessionState();
+    expect(afterSwitch.connected).toBe(true);
+    expect(afterSwitch.viewKey).toBe('view-account-B');
+    expect(afterSwitch.workspaceMode).toBe('guest');
+    expect(
+      afterSwitch.savedPhrases.some(
+        (p) => p.text === 'Account A private phrase'
+      )
+    ).toBe(false);
+  });
+
+  it('supports silent sentence expansion checks and preserves browser SpeechSynthesis fallback on neural TTS or multimedia failure', async () => {
+    const silentRequire = vi.fn(async (opts?: NimiRequireRuntimeOptions) => {
+      expect(opts?.silent).toBe(true);
+      expect(opts?.slotId).toBe('composer');
+      return createBlockedResult('slot-unconfigured', 'composer');
+    });
+    const silentRes = await expandPictogramSentence({
+      tokens: ['I', 'want', 'water'],
+      language: 'en-US',
+      silent: true,
+      requireRuntime: silentRequire
+    });
+    expect(silentRes).toEqual({
+      status: 'connection-required',
+      reason: 'slot-unconfigured'
+    });
+
+    // Verify browser SpeechSynthesis fallback when neural audio is preferred
+    // and either Nimi is disconnected or multimedia playback fails.
+    const spokenTexts: string[] = [];
+    const origSpeechSynthesis = window.speechSynthesis;
+    const origUtterance = globalThis.SpeechSynthesisUtterance;
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    const origAudioPlay = HTMLMediaElement.prototype.play;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        writable: true,
+        value: {
+          getVoices: () => [
+            { voiceURI: 'Browser EN', name: 'Browser EN', lang: 'en-US' }
+          ],
+          speak: (utterance: { text: string; onend?: () => void }) => {
+            spokenTexts.push(utterance.text);
+            utterance.onend?.();
+          },
+          cancel: vi.fn()
+        }
+      });
+      (globalThis as Record<string, unknown>).SpeechSynthesisUtterance =
+        function MockUtterance(this: { text: string }, text: string) {
+          this.text = text;
+        };
+      URL.createObjectURL = vi.fn(() => 'blob:mock-audio');
+      URL.revokeObjectURL = vi.fn();
+      HTMLMediaElement.prototype.play = vi.fn(() =>
+        Promise.reject(new Error('NotAllowedError: multimedia blocked'))
+      );
+
+      const { default: tts } = await import('../providers/SpeechProvider/tts');
+      updateNimiSessionState({ preferNimiSpeech: true });
+
+      // 1. Disconnected / unconfigured shell -> silent fallback to browser TTS.
+      const onEndDisconnected = vi.fn();
+      await tts.speak('I want water', { onend: onEndDisconnected });
+      expect(spokenTexts).toContain('I want water');
+      expect(onEndDisconnected).toHaveBeenCalledTimes(1);
+
+      // 2. Neural TTS succeeds, but Audio.play() rejects (multimedia failure) ->
+      //    must fall back to browser Web Speech instead of dropping AAC speech.
+      const scope = createFakeScope();
+      const readyShell = document.createElement('nimi-shell') as HTMLElement & {
+        ready?: boolean;
+        scope?: NimiAppScope | null;
+        getSlotState?: (slotId: string) => NimiShellSlotState | null;
+        requireRuntime?: () => NimiRequireRuntimeResult;
+      };
+      readyShell.ready = true;
+      readyShell.scope = scope;
+      readyShell.getSlotState = () => ({
+        slotId: 'speech',
+        capabilityContract: 'audio.synthesize',
+        label: 'Neural Voice',
+        modelName: 'test-tts',
+        source: 'local',
+        posture: 'local-ready',
+        ready: true
+      });
+      readyShell.requireRuntime = () => ({ ok: true, scope });
+      document.body.appendChild(readyShell);
+
+      const onEndMediaFailure = vi.fn();
+      await tts.speak('Help please', { onend: onEndMediaFailure });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(spokenTexts).toContain('Help please');
+      expect(onEndMediaFailure).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        writable: true,
+        value: origSpeechSynthesis
+      });
+      (globalThis as Record<string, unknown>).SpeechSynthesisUtterance =
+        origUtterance;
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+      HTMLMediaElement.prototype.play = origAudioPlay;
+      errorSpy.mockRestore();
+    }
+  });
+});
+
+describe('Cboard @nimiplatform/app-shell@0.27.0 Distinct viewKey Precedence & nimi:state-change Reconciliation', () => {
+  type MockShellElement = HTMLElement & {
+    ready?: boolean;
+    scope?: NimiAppScope | null;
+    snapshot?: NimiAppSessionSnapshot;
+    getSlotState?: (slotId: string) => NimiShellSlotState | null;
+    requireRuntime?: () => NimiRequireRuntimeResult;
+  };
+
+  function createSnapshot(options: {
+    identityStatus?: 'signed-in' | 'signed-out' | 'checking' | 'unavailable';
+    identityViewKey?: string;
+    accountId?: string;
+    runtime: NimiAppSessionSnapshot['runtime'];
+    webView: NimiAppSessionSnapshot['webView'];
+    pendingRevocation?: boolean;
+    issue?: NimiAppSessionSnapshot['issue'];
+    busy?: NimiAppSessionSnapshot['busy'];
+  }): NimiAppSessionSnapshot {
+    const identityController = new AbortController();
+    const identity: NimiAppSessionSnapshot['identity'] =
+      (options.identityStatus ?? 'signed-in') === 'signed-in'
+        ? {
+            status: 'signed-in',
+            user: {
+              displayName: 'Caregiver',
+              accountId: options.accountId ?? 'acct-1'
+            },
+            viewKey: options.identityViewKey ?? 'identity-1',
+            signal: identityController.signal
+          }
+        : {
+            status:
+              options.identityStatus === 'checking' ||
+              options.identityStatus === 'unavailable'
+                ? options.identityStatus
+                : 'signed-out'
+          };
+
+    return {
+      identity,
+      runtime: options.runtime,
+      busy: options.busy ?? 'none',
+      issue: options.issue ?? null,
+      pendingRevocation: options.pendingRevocation ?? false,
+      webView: options.webView
+    };
+  }
+
+  function createInMemoryStorage() {
+    const jsonDocs = new Map<string, unknown>();
+    return {
+      jsonDocs,
+      storage: {
+        readJson: vi.fn(async (relativePath: string) => {
+          if (!jsonDocs.has(relativePath)) {
+            return Promise.reject(createBridgeNotFoundError());
+          }
+          return { value: jsonDocs.get(relativePath), sizeBytes: 128 };
+        }),
+        writeJson: vi.fn(async (relativePath: string, value: unknown) => {
+          jsonDocs.set(relativePath, value);
+          return { value, sizeBytes: JSON.stringify(value).length };
+        }),
+        removeJson: vi.fn(async (relativePath: string) => {
+          jsonDocs.delete(relativePath);
+        }),
+        assets: {
+          stat: vi.fn(),
+          list: vi.fn(),
+          write: vi.fn(),
+          read: vi.fn(),
+          remove: vi.fn()
+        }
+      }
+    };
+  }
+
+  beforeEach(() => {
+    resetSessionStoreForTests();
+    clearSpeechAudioCache();
+  });
+
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = '';
+  });
+
+  it('preserves Hosted Web Nimi PC workspace, Save/Load viewKey, and TTS audio cache across retained transient disconnect and connection-1 -> connection-2 reconnect', async () => {
+    const { storage, jsonDocs } = createInMemoryStorage();
+    const scope1 = createFakeScope({ viewKey: 'connection-1', storage });
+    const scope2 = createFakeScope({ viewKey: 'connection-2', storage });
+
+    const connectedSnap1 = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 }
+    });
+
+    const shellEl = document.createElement('nimi-shell') as MockShellElement;
+    shellEl.ready = true;
+    shellEl.scope = scope1;
+    shellEl.snapshot = connectedSnap1;
+    shellEl.getSlotState = (slotId: string) =>
+      slotId === 'speech'
+        ? {
+            slotId: 'speech',
+            capabilityContract: 'audio.synthesize',
+            label: 'Neural Voice',
+            modelName: 'test-tts',
+            source: 'local',
+            posture: 'local-configured',
+            ready: true
+          }
+        : null;
+    shellEl.requireRuntime = () =>
+      shellEl.scope
+        ? { ok: true, scope: shellEl.scope }
+        : createBlockedResult('disconnected');
+    document.body.appendChild(shellEl);
+
+    // Direct helper check: explicit > matching webView > scope.viewKey
+    expect(resolveStableNimiViewKey(shellEl, scope1, 'web-1-1')).toBe(
+      'web-1-1'
+    );
+    expect(resolveStableNimiViewKey(shellEl, scope1)).toBe('web-1-1');
+    // Non-matching scope must NOT inherit another scope's webView.viewKey
+    expect(resolveStableNimiViewKey(shellEl, scope2)).toBe('connection-2');
+
+    const guestBoards = [
+      { id: 'guest_custom_board', name: 'Guest Morning', tiles: [] }
+    ];
+    const dispatch = vi.fn();
+
+    openNimiStudio('sync');
+    const { getByTestId } = render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(NimiRuntimeBridgeComponent, { dispatch }),
+        React.createElement(NimiStudioDialogComponent, {
+          dispatch,
+          boards: guestBoards,
+          activeBoardId: 'guest_custom_board',
+          language: 'en-US'
+        })
+      )
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Passive mount resolves stable Hosted Web viewKey ('web-1-1'), never raw 'connection-1' or 'identity-1'
+    expect(getNimiSessionState().connected).toBe(true);
+    expect(getNimiSessionState().viewKey).toBe('web-1-1');
+
+    // 1. Save boards to Nimi PC -> keeps stable viewKey 'web-1-1'
+    addSavedPhrase('Private Nimi PC phrase', 'en-US');
+    await act(async () => {
+      fireEvent.click(getByTestId('nimi-sync-save-btn'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(jsonDocs.has(CBOARD_STORAGE_DOC_PATH)).toBe(true);
+    expect(getNimiSessionState().viewKey).toBe('web-1-1');
+    expect(getNimiSessionState().syncState).toBe('synced');
+
+    // 2. Load boards from Nimi PC -> enters 'nimi-pc' workspace while keeping stable viewKey 'web-1-1'
+    await act(async () => {
+      fireEvent.click(getByTestId('nimi-sync-load-btn'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getNimiSessionState().workspaceMode).toBe('nimi-pc');
+    expect(getNimiSessionState().viewKey).toBe('web-1-1');
+    expect(
+      dispatch.mock.calls.filter(
+        ([action]) =>
+          (action as { type?: string })?.type === NIMI_REPLACE_BOARDS
+      )
+    ).toHaveLength(1);
+    dispatch.mockClear();
+
+    // Synthesize neural speech under connection-1 -> cached under stable 'web-1-1'
+    const tts1 = await synthesizeNimiSpeech({
+      text: 'Hello world',
+      language: 'en-US',
+      interactive: true
+    });
+    expect(tts1.status).toBe('completed');
+    expect(scope1.client.ai.scenarioJobs.submit).toHaveBeenCalledTimes(1);
+    expect(getSpeechAudioCacheSize()).toBe(1);
+
+    // 3. Retained transient disconnect on Hosted Web (webView remains 'web-1-1', scope becomes null)
+    const transientSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'recovering' },
+      webView: { viewKey: 'web-1-1', scope: null }
+    });
+    shellEl.scope = null;
+    shellEl.snapshot = transientSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:disconnected', {
+          detail: { manual: false, retained: true }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: null,
+            viewKey: 'web-1-1',
+            retained: true,
+            reason: 'transient-disconnect'
+          }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: transientSnap }
+        })
+      );
+    });
+
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: NIMI_REPLACE_BOARDS })
+    );
+    expect(getNimiSessionState().connected).toBe(false);
+    expect(getNimiSessionState().viewKey).toBe('web-1-1');
+    expect(getNimiSessionState().workspaceMode).toBe('nimi-pc');
+    expect(
+      getNimiSessionState().savedPhrases.some(
+        (p) => p.text === 'Private Nimi PC phrase'
+      )
+    ).toBe(true);
+
+    // 4. Reconnect with new connection scope ('connection-2') under SAME webView ('web-1-1')
+    const reconnectedSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'connected', scope: scope2 },
+      webView: { viewKey: 'web-1-1', scope: scope2 }
+    });
+    shellEl.scope = scope2;
+    shellEl.snapshot = reconnectedSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: scope2,
+            viewKey: 'web-1-1',
+            retained: true,
+            reason: 'connected'
+          }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: reconnectedSnap }
+        })
+      );
+    });
+
+    // Loaded Nimi PC workspace preserved without teardown!
+    expect(dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: NIMI_REPLACE_BOARDS })
+    );
+    const afterReconnect = getNimiSessionState();
+    expect(afterReconnect.connected).toBe(true);
+    expect(afterReconnect.viewKey).toBe('web-1-1');
+    expect(afterReconnect.workspaceMode).toBe('nimi-pc');
+    expect(afterReconnect.revoked).toBe(false);
+    expect(
+      afterReconnect.savedPhrases.some(
+        (p) => p.text === 'Private Nimi PC phrase'
+      )
+    ).toBe(true);
+
+    // Speech cache keyed by stable 'web-1-1' hits across connection-1 -> connection-2!
+    const tts2 = await synthesizeNimiSpeech({
+      text: 'Hello world',
+      language: 'en-US',
+      interactive: true
+    });
+    expect(tts2.status).toBe('completed');
+    expect(scope2.client.ai.scenarioJobs.submit).not.toHaveBeenCalled();
+  });
+
+  it('triggers explicit teardown and restores isolated guest boards on Hosted Web cross-account switch (web-1-1 -> web-2-1)', async () => {
+    const scope1 = createFakeScope({ viewKey: 'connection-1' });
+    const scope2 = createFakeScope({ viewKey: 'connection-2' });
+
+    const snap1 = createSnapshot({
+      identityViewKey: 'identity-1',
+      accountId: 'acct-1',
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 }
+    });
+
+    const shellEl = document.createElement('nimi-shell') as MockShellElement;
+    shellEl.ready = true;
+    shellEl.scope = scope1;
+    shellEl.snapshot = snap1;
+    document.body.appendChild(shellEl);
+
+    const dispatch = vi.fn();
+    render(React.createElement(NimiRuntimeBridgeComponent, { dispatch }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(getNimiSessionState().viewKey).toBe('web-1-1');
+
+    const guestBoards = [
+      { id: 'guest_isolated', name: 'Guest Only', tiles: [] }
+    ];
+    captureGuestBoardsSnapshot(guestBoards, 'guest_isolated');
+    updateNimiSessionState({
+      workspaceMode: 'nimi-pc',
+      syncState: 'synced',
+      lastConfirmedSyncAt: '2026-01-01T00:00:00.000Z'
+    });
+    addSavedPhrase('Account 1 secret phrase', 'en-US');
+
+    const cancelSpy = vi.fn();
+    registerActiveOperation(cancelSpy);
+
+    const snap2 = createSnapshot({
+      identityViewKey: 'identity-2',
+      accountId: 'acct-2',
+      runtime: { status: 'connected', scope: scope2 },
+      webView: { viewKey: 'web-2-1', scope: scope2 }
+    });
+    shellEl.scope = scope2;
+    shellEl.snapshot = snap2;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: scope2,
+            viewKey: 'web-2-1',
+            retained: false,
+            reason: 'connected'
+          }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: snap2 }
+        })
+      );
+    });
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: NIMI_REPLACE_BOARDS,
+      boards: guestBoards,
+      activeBoardId: 'guest_isolated'
+    });
+    const afterSwitch = getNimiSessionState();
+    expect(afterSwitch.connected).toBe(true);
+    expect(afterSwitch.viewKey).toBe('web-2-1');
+    expect(afterSwitch.workspaceMode).toBe('guest');
+    expect(afterSwitch.revoked).toBe(false);
+    expect(
+      afterSwitch.savedPhrases.some((p) => p.text === 'Account 1 secret phrase')
+    ).toBe(false);
+  });
+
+  it('keeps Desktop (webView: null) connect + same-tick nimi:state-change consistent without teardown or viewKey mismatch', async () => {
+    const scope1 = createFakeScope({ viewKey: 'connection-1' });
+    const desktopSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'connected', scope: scope1 },
+      webView: null
+    });
+
+    const shellEl = document.createElement('nimi-shell') as MockShellElement;
+    shellEl.ready = true;
+    shellEl.scope = null;
+    shellEl.snapshot = createSnapshot({
+      identityStatus: 'signed-out',
+      runtime: { status: 'disconnected' },
+      webView: null
+    });
+    document.body.appendChild(shellEl);
+
+    const dispatch = vi.fn();
+    render(React.createElement(NimiRuntimeBridgeComponent, { dispatch }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    shellEl.scope = scope1;
+    shellEl.snapshot = desktopSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: scope1,
+            viewKey: 'connection-1',
+            retained: false,
+            reason: 'connected'
+          }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: desktopSnap }
+        })
+      );
+    });
+
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(getNimiSessionState().connected).toBe(true);
+    expect(getNimiSessionState().viewKey).toBe('connection-1');
+    expect(getNimiSessionState().revoked).toBe(false);
+
+    // Subsequent same-session Desktop state-change must preserve loaded Nimi PC workspace without teardown
+    const guestBoards = [{ id: 'desktop_guest', name: 'Guest', tiles: [] }];
+    captureGuestBoardsSnapshot(guestBoards, 'desktop_guest');
+    updateNimiSessionState({
+      workspaceMode: 'nimi-pc',
+      syncState: 'synced'
+    });
+    addSavedPhrase('Desktop Nimi PC phrase', 'en-US');
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: desktopSnap }
+        })
+      );
+    });
+
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(getNimiSessionState().connected).toBe(true);
+    expect(getNimiSessionState().viewKey).toBe('connection-1');
+    expect(getNimiSessionState().workspaceMode).toBe('nimi-pc');
+    expect(
+      getNimiSessionState().savedPhrases.some(
+        (p) => p.text === 'Desktop Nimi PC phrase'
+      )
+    ).toBe(true);
+  });
+
+  it('handles manual-disconnect -> nimi:state-change-only explicit signed-out cleanly without double teardown', async () => {
+    const scope1 = createFakeScope({ viewKey: 'connection-1' });
+    const connectedSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 }
+    });
+
+    const shellEl = document.createElement('nimi-shell') as MockShellElement;
+    shellEl.ready = true;
+    shellEl.scope = scope1;
+    shellEl.snapshot = connectedSnap;
+    document.body.appendChild(shellEl);
+
+    const dispatch = vi.fn();
+    render(React.createElement(NimiRuntimeBridgeComponent, { dispatch }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const guestBoards = [{ id: 'guest_md', name: 'Guest MD', tiles: [] }];
+    captureGuestBoardsSnapshot(guestBoards, 'guest_md');
+    updateNimiSessionState({
+      workspaceMode: 'nimi-pc',
+      syncState: 'synced',
+      lastConfirmedSyncAt: '2026-01-01T00:00:00.000Z'
+    });
+    addSavedPhrase('Manual disconnect private phrase', 'en-US');
+
+    const manualDisconnectSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'disconnected', reason: 'manual-disconnect' },
+      webView: null
+    });
+    shellEl.scope = null;
+    shellEl.snapshot = manualDisconnectSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: null,
+            viewKey: null,
+            retained: false,
+            reason: 'manual-disconnect'
+          }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:disconnected', {
+          detail: { manual: true, retained: false }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: manualDisconnectSnap }
+        })
+      );
+    });
+
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: NIMI_REPLACE_BOARDS,
+      boards: guestBoards,
+      activeBoardId: 'guest_md'
+    });
+    expect(getNimiSessionState().connected).toBe(false);
+    expect(getNimiSessionState().viewKey).toBeNull();
+    expect(getNimiSessionState().workspaceMode).toBe('guest');
+
+    // Now explicit signed-out fires ONLY via nimi:state-change (scope & viewKey are already null)
+    const residualCancelSpy = vi.fn();
+    registerActiveOperation(residualCancelSpy);
+    updateNimiSessionState({ syncError: 'stale-error' });
+
+    const signedOutSnap = createSnapshot({
+      identityStatus: 'signed-out',
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      pendingRevocation: false,
+      issue: null
+    });
+    shellEl.snapshot = signedOutSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: signedOutSnap }
+        })
+      );
+    });
+
+    expect(residualCancelSpy).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const afterSignedOut = getNimiSessionState();
+    expect(afterSignedOut.connected).toBe(false);
+    expect(afterSignedOut.viewKey).toBeNull();
+    expect(afterSignedOut.revoked).toBe(false);
+    expect(afterSignedOut.workspaceMode).toBe('guest');
+    expect(afterSignedOut.syncError).toBeNull();
+  });
+
+  it('checks pendingRevocation & revocation reason codes before explicit signed-out, and clears revocation latch on nimi:state-change-only explicit signed-out', async () => {
+    const scope1 = createFakeScope({ viewKey: 'connection-1' });
+    const connectedSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'connected', scope: scope1 },
+      webView: { viewKey: 'web-1-1', scope: scope1 }
+    });
+
+    const shellEl = document.createElement('nimi-shell') as MockShellElement;
+    shellEl.ready = true;
+    shellEl.scope = scope1;
+    shellEl.snapshot = connectedSnap;
+    document.body.appendChild(shellEl);
+
+    const dispatch = vi.fn();
+    render(React.createElement(NimiRuntimeBridgeComponent, { dispatch }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const guestBoards = [{ id: 'guest_rev', name: 'Guest Rev', tiles: [] }];
+    captureGuestBoardsSnapshot(guestBoards, 'guest_rev');
+    updateNimiSessionState({
+      workspaceMode: 'nimi-pc',
+      syncState: 'synced'
+    });
+    addSavedPhrase('Revoked account phrase', 'en-US');
+
+    const cancelOnRevoke = vi.fn();
+    registerActiveOperation(cancelOnRevoke);
+
+    // 1. Revoked via RUNTIME_CLIENT_SOURCE_PAUSED -> tears down & latches revoked: true
+    const revokedSnap = createSnapshot({
+      identityViewKey: 'identity-1',
+      runtime: { status: 'unavailable' },
+      webView: null,
+      pendingRevocation: false,
+      issue: {
+        area: 'runtime',
+        reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
+        message: 'App access paused'
+      }
+    });
+    shellEl.scope = null;
+    shellEl.snapshot = revokedSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:revoked', {
+          detail: { reasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED' }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:scope-change', {
+          detail: {
+            scope: null,
+            viewKey: null,
+            retained: false,
+            reason: 'revoked'
+          }
+        })
+      );
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: revokedSnap }
+        })
+      );
+    });
+
+    expect(cancelOnRevoke).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: NIMI_REPLACE_BOARDS,
+      boards: guestBoards,
+      activeBoardId: 'guest_rev'
+    });
+    expect(getNimiSessionState().revoked).toBe(true);
+    expect(getNimiSessionState().workspaceMode).toBe('guest');
+    expect(getNimiSessionState().viewKey).toBeNull();
+
+    // 2. Failed sign-out: runtime.reason === 'signed-out' WITH pendingRevocation: true -> MUST stay latched!
+    const pendingRevocationSnap = createSnapshot({
+      identityStatus: 'signed-out',
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      pendingRevocation: true,
+      issue: {
+        area: 'identity',
+        reasonCode: 'NETWORK_ERROR',
+        message: 'Could not reach server'
+      }
+    });
+    shellEl.snapshot = pendingRevocationSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: pendingRevocationSnap }
+        })
+      );
+    });
+
+    expect(getNimiSessionState().revoked).toBe(true);
+
+    // 3. Revocation reasonCode WITH runtime.reason === 'signed-out' -> MUST stay latched!
+    const revokedReasonSignedOutSnap = createSnapshot({
+      identityStatus: 'signed-out',
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      pendingRevocation: false,
+      issue: {
+        area: 'runtime',
+        reasonCode: 'RUNTIME_CLIENT_NOT_ADMITTED',
+        message: 'Not admitted'
+      }
+    });
+    shellEl.snapshot = revokedReasonSignedOutSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: revokedReasonSignedOutSnap }
+        })
+      );
+    });
+
+    expect(getNimiSessionState().revoked).toBe(true);
+
+    // 4. Clean explicit signed-out via nimi:state-change ONLY -> clears revocation latch & private state!
+    const cancelOnSignOut = vi.fn();
+    registerActiveOperation(cancelOnSignOut);
+
+    const cleanSignedOutSnap = createSnapshot({
+      identityStatus: 'signed-out',
+      runtime: { status: 'disconnected', reason: 'signed-out' },
+      webView: null,
+      pendingRevocation: false,
+      issue: null
+    });
+    shellEl.snapshot = cleanSignedOutSnap;
+
+    await act(async () => {
+      shellEl.dispatchEvent(
+        new CustomEvent('nimi:state-change', {
+          detail: { snapshot: cleanSignedOutSnap }
+        })
+      );
+    });
+
+    expect(cancelOnSignOut).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const afterCleanSignOut = getNimiSessionState();
+    expect(afterCleanSignOut.revoked).toBe(false);
+    expect(afterCleanSignOut.connected).toBe(false);
+    expect(afterCleanSignOut.viewKey).toBeNull();
+    expect(afterCleanSignOut.workspaceMode).toBe('guest');
   });
 });

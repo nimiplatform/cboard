@@ -42,7 +42,11 @@ import {
 } from '../ai-composer';
 import { generateCustomPictogram } from '../ai-pictogram';
 import { synthesizeNimiSpeech } from '../ai-speech';
-import { requireNimiSlot } from '../runtime';
+import {
+  getCboardNimiShell,
+  requireNimiSlot,
+  resolveStableNimiViewKey
+} from '../runtime';
 import {
   extractCustomBoards,
   readNimiBoardBackup,
@@ -106,10 +110,24 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
   const buildAbortRef = useRef<AbortController | null>(null);
   const pictoAbortRef = useRef<AbortController | null>(null);
   const voiceAbortRef = useRef<AbortController | null>(null);
+  const prevViewKeyRef = useRef<string | null>(sessionState.viewKey);
 
   useEffect(() => {
     return subscribeNimiSessionState(() => {
-      setSessionState(getNimiSessionState());
+      const next = getNimiSessionState();
+      const prevViewKey = prevViewKeyRef.current;
+      if (prevViewKey && next.viewKey !== prevViewKey) {
+        buildAbortRef.current?.abort();
+        pictoAbortRef.current?.abort();
+        voiceAbortRef.current?.abort();
+        setIsBuilding(false);
+        setGeneratingTileId(null);
+        setTestingVoice(false);
+        setVoiceTestStatus('');
+        setBuilderError('');
+      }
+      prevViewKeyRef.current = next.viewKey;
+      setSessionState(next);
     });
   }, []);
 
@@ -265,6 +283,11 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
       return;
     }
 
+    const resolvedViewKey = resolveStableNimiViewKey(
+      getCboardNimiShell(),
+      guard.scope
+    );
+
     setSyncBusy(true);
     updateNimiSessionState({ syncState: 'syncing', syncError: null });
     try {
@@ -280,9 +303,12 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
           }
         }
       );
+      if (guard.scope.signal.aborted) {
+        return;
+      }
       updateNimiSessionState({
         connected: true,
-        viewKey: guard.scope.viewKey,
+        viewKey: resolvedViewKey,
         syncState: 'synced',
         lastConfirmedSyncAt: confirmation.updatedAt,
         syncError: null
@@ -293,6 +319,9 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
         )
       );
     } catch (error) {
+      if (guard.scope.signal.aborted) {
+        return;
+      }
       const message =
         error instanceof Error
           ? error.message
@@ -312,14 +341,22 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
       return;
     }
 
+    const resolvedViewKey = resolveStableNimiViewKey(
+      getCboardNimiShell(),
+      guard.scope
+    );
+
     setSyncBusy(true);
     updateNimiSessionState({ syncState: 'syncing', syncError: null });
     try {
       const backup = await readNimiBoardBackup(guard.scope.client.storage);
+      if (guard.scope.signal.aborted) {
+        return;
+      }
       if (!backup) {
         updateNimiSessionState({
           connected: true,
-          viewKey: guard.scope.viewKey,
+          viewKey: resolvedViewKey,
           syncState: 'connected-unsynced',
           syncError: null
         });
@@ -350,7 +387,7 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
 
       updateNimiSessionState({
         connected: true,
-        viewKey: guard.scope.viewKey,
+        viewKey: resolvedViewKey,
         workspaceMode: 'nimi-pc',
         syncState: 'synced',
         lastConfirmedSyncAt: backup.updatedAt,
@@ -363,6 +400,9 @@ export const NimiStudioDialogComponent: React.FC<NimiStudioDialogProps> = ({
         )
       );
     } catch (error) {
+      if (guard.scope.signal.aborted) {
+        return;
+      }
       const message =
         error instanceof Error
           ? error.message

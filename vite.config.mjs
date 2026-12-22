@@ -13,6 +13,11 @@ const publicDir = path.resolve(repoRoot, 'public');
 // keeping all 3,579 offline AAC symbol pictograms intact.
 const EXCLUDED_PUBLIC_ENTRIES = [
   'index.html',
+  '404.html',
+  'service-worker.js',
+  'sw.js',
+  'manifest.json',
+  '__nimi',
   'videos',
   'images/pwa',
   'mediapipe',
@@ -56,7 +61,10 @@ function copyFilteredPublicAssets(srcRoot, destRoot) {
         walk(srcPath, destPath, relPosix);
       } else if (entry.isFile()) {
         fs.mkdirSync(path.dirname(destPath), { recursive: true });
-        if (relPosix.startsWith('symbols/mulberry/') && entry.name.endsWith('.svg')) {
+        if (
+          relPosix.startsWith('symbols/mulberry/') &&
+          entry.name.endsWith('.svg')
+        ) {
           const raw = fs.readFileSync(srcPath, 'utf8');
           fs.writeFileSync(destPath, optimizeMulberrySvg(raw), 'utf8');
           continue;
@@ -78,7 +86,10 @@ function jsxInJsPlugin() {
     async transform(code, id) {
       const cleanId = id.split('?')[0];
       if (!cleanId.endsWith('.js')) return null;
-      if (cleanId.includes('/node_modules/') || cleanId.includes('\\node_modules\\')) {
+      if (
+        cleanId.includes('/node_modules/') ||
+        cleanId.includes('\\node_modules\\')
+      ) {
         return null;
       }
       return transformWithEsbuild(code, cleanId, {
@@ -105,19 +116,22 @@ function cboardPublicAssetsPlugin(outDir) {
 }
 
 export default defineConfig(({ mode, command }) => {
+  const isWebRelease = mode === 'web-release';
   const isWebCarrier =
-    mode === 'web' ||
-    mode === 'web-release' ||
-    process.env.NIMI_APP_CARRIER === 'web';
-  const outDir = path.resolve(repoRoot, isWebCarrier ? 'dist-web' : 'dist/renderer');
+    mode === 'web' || isWebRelease || process.env.NIMI_APP_CARRIER === 'web';
+  const outDir = path.resolve(
+    repoRoot,
+    isWebCarrier ? 'dist-web' : 'dist/renderer'
+  );
   const isProd = command === 'build';
 
   return {
-    base: './',
+    base: isWebRelease ? '/' : './',
     publicDir: command === 'serve' ? 'public' : false,
     plugins: [
       nimiAppVitePlugin({
         root: repoRoot,
+        ...(isWebRelease ? { release: true } : {}),
         ...(isWebCarrier ? { env: { NIMI_APP_CARRIER: 'web' } } : {})
       }),
       jsxInJsPlugin(),
@@ -127,12 +141,15 @@ export default defineConfig(({ mode, command }) => {
       ...(command === 'build' ? [cboardPublicAssetsPlugin(outDir)] : [])
     ],
     define: {
-      'process.env.NODE_ENV': JSON.stringify(isProd ? 'production' : 'development'),
+      'process.env.NODE_ENV': JSON.stringify(
+        isProd ? 'production' : 'development'
+      ),
       'process.env.PUBLIC_URL': JSON.stringify('.'),
       'process.env.REACT_APP_VERSION': JSON.stringify('0.1.1-nimi'),
       'process.env.REACT_APP_DEV_API_URL': JSON.stringify(''),
       'process.env.REACT_APP_AZURE_INST_KEY': JSON.stringify(''),
-      'process.env.REACT_APP_AZURE_APPINSIGHTS_CONNECTION_STRING': JSON.stringify(''),
+      'process.env.REACT_APP_AZURE_APPINSIGHTS_CONNECTION_STRING':
+        JSON.stringify(''),
       'process.env.REACT_APP_AZURE_SPEECH_KEY': JSON.stringify(''),
       'process.env.REACT_APP_AZURE_SPEECH_SERVICE_REGION': JSON.stringify(''),
       'process.env.REACT_APP_GOOGLE_FIREBASE_WEB_CLIENT_ID': JSON.stringify(''),
@@ -158,6 +175,7 @@ export default defineConfig(({ mode, command }) => {
     build: {
       outDir,
       emptyOutDir: true,
+      minify: 'esbuild',
       sourcemap: false,
       commonjsOptions: {
         transformMixedEsModules: true

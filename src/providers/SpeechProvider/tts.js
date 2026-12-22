@@ -1,4 +1,3 @@
-import { isAndroid } from '../../cordova-util';
 import {
   IS_BROWSING_FROM_APPLE,
   IS_BROWSING_FROM_APPLE_TOUCH,
@@ -8,12 +7,10 @@ import { getStore } from '../../store';
 import { synthesizeNimiSpeech } from '../../nimi/ai-speech';
 import { getNimiSessionState } from '../../nimi/session-store';
 
-// Local browser Web Speech synthesizer
-let synth =
+const getSynth = () =>
   typeof window !== 'undefined' ? window.speechSynthesis : undefined;
 
-const audioElement =
-  typeof Audio !== 'undefined' ? new Audio() : null;
+const audioElement = typeof Audio !== 'undefined' ? new Audio() : null;
 
 let appleFirstCloudPlay = IS_BROWSING_FROM_APPLE;
 let speakQueue = [];
@@ -64,35 +61,45 @@ const playQueue = () => {
           type: current.mimeType || 'audio/mpeg'
         });
   const objectUrl = window.URL.createObjectURL(blob);
+  let settled = false;
+  const finishCurrent = (failed) => {
+    if (settled) return;
+    settled = true;
+    window.URL.revokeObjectURL(objectUrl);
+    if (speakQueue[0] === current) {
+      speakQueue.shift();
+    }
+    const continueQueue = () => {
+      if (speakQueue.length) {
+        playQueue();
+      }
+    };
+    if (failed && typeof current.fallbackSpeak === 'function') {
+      current.fallbackSpeak(() => {
+        current.endCallback?.();
+        continueQueue();
+      });
+      return;
+    }
+    current.endCallback?.();
+    continueQueue();
+  };
+
   audioElement.src = objectUrl;
-  audioElement.onended = () => {
-    window.URL.revokeObjectURL(objectUrl);
-    if (speakQueue.length) {
-      const finished = speakQueue.shift();
-      finished?.endCallback?.();
-      if (speakQueue.length) {
-        playQueue();
-      }
+  audioElement.onended = () => finishCurrent(false);
+  audioElement.onerror = () => finishCurrent(true);
+  try {
+    const playPromise = audioElement.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch((err) => {
+        console.error('Error playing synthesized speech audio:', err);
+        finishCurrent(true);
+      });
     }
-  };
-  audioElement.onerror = () => {
-    window.URL.revokeObjectURL(objectUrl);
-    if (speakQueue.length) {
-      const failed = speakQueue.shift();
-      failed?.endCallback?.();
-      if (speakQueue.length) {
-        playQueue();
-      }
-    }
-  };
-  audioElement.play().catch((err) => {
+  } catch (err) {
     console.error('Error playing synthesized speech audio:', err);
-    window.URL.revokeObjectURL(objectUrl);
-    if (speakQueue.length) {
-      const failed = speakQueue.shift();
-      failed?.endCallback?.();
-    }
-  });
+    finishCurrent(true);
+  }
 };
 
 const tts = {
@@ -123,9 +130,7 @@ const tts = {
 
   _getPlatformVoices() {
     try {
-      if (!synth && typeof window !== 'undefined') {
-        synth = window.speechSynthesis;
-      }
+      const synth = getSynth();
       if (!synth || typeof synth.getVoices !== 'function') {
         return [];
       }
@@ -134,7 +139,6 @@ const tts = {
       return Array.isArray(voiceList) ? voiceList : [];
     } catch (err) {
       console.error('Error getting platform voices:', err.message);
-      synth = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
       return [];
     }
   },
@@ -150,6 +154,7 @@ const tts = {
 
   async getPlatformVoicesAsync() {
     return new Promise((resolve) => {
+      const synth = getSynth();
       if (!synth) {
         resolve([]);
         return;
@@ -216,12 +221,17 @@ const tts = {
       }
     }
     speakQueue = [];
+    const synth = getSynth();
     if (synth && typeof synth.cancel === 'function') {
       synth.cancel();
     }
   },
 
-  _speakWithWebSpeech(text, { voiceURI, pitch = 1, rate = 1, volume = 1, onend }) {
+  _speakWithWebSpeech(
+    text,
+    { voiceURI, pitch = 1, rate = 1, volume = 1, onend }
+  ) {
+    const synth = getSynth();
     if (!synth || typeof SpeechSynthesisUtterance === 'undefined') {
       onend?.();
       return;
@@ -248,19 +258,39 @@ const tts = {
     synth.speak(msg);
   },
 
-  async speak(
-    text,
-    { voiceURI, pitch = 1, rate = 1, volume = 1, onend } = {}
-  ) {
+  /**
+   * @param {string} text
+   * @param {{ voiceURI?: string; pitch?: number; rate?: number; volume?: number; onend?: () => void }} [options]
+   */
+  async speak(text, { voiceURI, pitch = 1, rate = 1, volume = 1, onend } = {}) {
     const trimmed = String(text ?? '').trim();
     if (!trimmed) {
       onend?.();
       return;
     }
 
+    const speakWithBrowserFallback = async (doneCallback) => {
+      if (!platformVoices.length && this.isSupported()) {
+        try {
+          await this.getVoices();
+        } catch (err) {
+          console.error(err?.message || err);
+        }
+      }
+
+      this._speakWithWebSpeech(trimmed, {
+        voiceURI,
+        pitch,
+        rate,
+        volume,
+        onend: doneCallback
+      });
+    };
+
     // Optional Nimi Neural TTS (`speech` slot): attempted silently when the
     // user opted in, and falls back gracefully to browser Web Speech whenever
-    // Nimi is disconnected or the optional slot is unconfigured.
+    // Nimi is disconnected, the optional slot is unconfigured, or multimedia
+    // playback fails.
     if (getNimiSessionState().preferNimiSpeech && audioElement) {
       initAppleUserAgent();
       if (activeNimiSpeechAbort) {
@@ -269,25 +299,33 @@ const tts = {
       const controller = new AbortController();
       activeNimiSpeechAbort = controller;
 
-      const result = await synthesizeNimiSpeech({
-        text: trimmed,
-        language: getActiveLanguage(),
-        rate,
-        interactive: false,
-        signal: controller.signal
-      });
+      let result = null;
+      try {
+        result = await synthesizeNimiSpeech({
+          text: trimmed,
+          language: getActiveLanguage(),
+          rate,
+          interactive: false,
+          signal: controller.signal
+        });
+      } catch (err) {
+        console.error('Error synthesizing Nimi speech:', err);
+      }
 
       if (activeNimiSpeechAbort === controller) {
         activeNimiSpeechAbort = null;
       }
 
-      if (result.status === 'completed') {
+      if (result?.status === 'completed') {
         const copy = new Uint8Array(result.bytes.byteLength);
         copy.set(result.bytes);
         speakQueue.push({
           audioData: copy,
           mimeType: result.mimeType,
-          endCallback: onend
+          endCallback: onend,
+          fallbackSpeak: (done) => {
+            void speakWithBrowserFallback(done);
+          }
         });
         if (audioElement.paused) {
           playQueue();
@@ -295,28 +333,14 @@ const tts = {
         return;
       }
 
-      if (result.status === 'cancelled') {
+      if (result?.status === 'cancelled') {
         onend?.();
         return;
       }
-      // On 'fallback' or 'error', seamlessly fall through to browser Web Speech.
+      // On 'fallback', 'error', or unexpected throw, seamlessly fall through to browser Web Speech.
     }
 
-    if (!platformVoices.length && this.isSupported()) {
-      try {
-        await this.getVoices();
-      } catch (err) {
-        console.error(err?.message || err);
-      }
-    }
-
-    this._speakWithWebSpeech(trimmed, {
-      voiceURI,
-      pitch,
-      rate,
-      volume,
-      onend
-    });
+    await speakWithBrowserFallback(onend);
   }
 };
 

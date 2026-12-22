@@ -418,6 +418,7 @@ export function improvePhrase(output) {
         tokens,
         language,
         tone: getNimiSessionState().sentenceTone,
+        silent: true,
         signal: controller.signal
       });
       if (result.status === 'completed') {
