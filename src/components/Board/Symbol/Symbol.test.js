@@ -183,7 +183,7 @@ it('keeps a local image on screen while offline', () => {
 
   render(<Symbol label="dummy label" image={img} />);
 
-  expect(getImage()).toHaveAttribute('src', img);
+  expect(getImage()).toHaveAttribute('src', './symbols/mulberry/apple.svg');
   expect(getImage()).toBeVisible();
 });
 
@@ -258,10 +258,10 @@ describe('in the packaged app', () => {
   });
 });
 
-it('keeps the absolute path on the web', () => {
+it('loads bundled symbols relative to the web app entry', () => {
   const img = '/symbols/mulberry/apple.svg';
 
   render(<Symbol label="dummy label" image={img} />);
 
-  expect(getImage()).toHaveAttribute('src', img);
+  expect(getImage()).toHaveAttribute('src', './symbols/mulberry/apple.svg');
 });

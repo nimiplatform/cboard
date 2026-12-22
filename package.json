@@ -125,7 +125,7 @@
   },
   "jest": {
     "transformIgnorePatterns": [
-      "node_modules/(?!idb|microsoft-cognitiveservices-speech-sdk)"
+      "node_modules/(?!(?:\\.pnpm|idb|microsoft-cognitiveservices-speech-sdk|@nimiplatform)/)"
     ],
     "moduleNameMapper": {
       "\\.(css|less)$": "<rootDir>/src/__mocks__/styleMock.js",

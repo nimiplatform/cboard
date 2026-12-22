@@ -2,6 +2,8 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { IntlProvider, injectIntl } from 'react-intl';
+import { Provider } from 'react-redux';
+import { createStore } from 'redux';
 import { DndProvider } from 'react-dnd';
 import { TouchBackend } from 'react-dnd-touch-backend';
 
@@ -28,21 +30,27 @@ const board = {
 };
 
 function renderBoard(props) {
+  const store = createStore(() => ({
+    board: { output: [] },
+    language: { lang: 'en-US' }
+  }));
   render(
-    <IntlProvider locale="en">
-      <DndProvider backend={TouchBackend}>
-        <BoardWithIntl
-          board={board}
-          onTileClick={jest.fn()}
-          onFocusTile={jest.fn()}
-          onAddRemoveColumn={jest.fn()}
-          onAddRemoveRow={jest.fn()}
-          disableTour={jest.fn()}
-          changeDefaultBoard={jest.fn()}
-          {...props}
-        />
-      </DndProvider>
-    </IntlProvider>
+    <Provider store={store}>
+      <IntlProvider locale="en">
+        <DndProvider backend={TouchBackend}>
+          <BoardWithIntl
+            board={board}
+            onTileClick={jest.fn()}
+            onFocusTile={jest.fn()}
+            onAddRemoveColumn={jest.fn()}
+            onAddRemoveRow={jest.fn()}
+            disableTour={jest.fn()}
+            changeDefaultBoard={jest.fn()}
+            {...props}
+          />
+        </DndProvider>
+      </IntlProvider>
+    </Provider>
   );
 }
 

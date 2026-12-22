@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { FormattedMessage, injectIntl } from 'react-intl';
 import { Provider } from 'react-redux';
 import { combineReducers, createStore } from 'redux';
@@ -32,19 +32,27 @@ describe('LanguageProvider', () => {
   afterEach(() => jest.restoreAllMocks());
 
   it.each([
-    ['en-US', 'yes'],
-    ['zh-CN', '是的']
+    ['en-US', 'cboard.symbol.yes', 'yes'],
+    ['zh-CN', 'cboard.symbol.yes', '是的'],
+    ['zh-CN', 'cboard.symbol.iDislike', '我不喜欢'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.soup', '汤'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.carrotSoup', '胡萝卜汤'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.chickenSoup', '鸡汤'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.mushroomSoup', '蘑菇汤'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.onionSoup', '洋葱汤'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.peaSoup', '豌豆汤'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.vegetableSoup', '蔬菜汤']
   ])(
-    'names a built-in tile from the %s JSON default export',
-    async (lang, label) => {
+    'names a built-in tile from the %s JSON default export for %s',
+    async (lang, labelKey, label) => {
       const { default: messages } = await i18n.importTranslation(lang);
       // Jest also exposes the dotted JSON keys as named exports. Vite does not.
       jest
         .spyOn(i18n, 'importTranslation')
         .mockResolvedValueOnce({ default: messages });
-      const tile = DEFAULT_BOARDS.advanced[0].tiles.find(
-        (item) => item.labelKey === 'cboard.symbol.yes'
-      );
+      const tile = DEFAULT_BOARDS.advanced
+        .flatMap((board) => board.tiles)
+        .find((item) => item.labelKey === labelKey);
       const LocalizedTile = injectIntl(({ intl }) => (
         <Tile>{resolveTileLabel(tile, intl)}</Tile>
       ));
@@ -68,6 +76,41 @@ describe('LanguageProvider', () => {
       await screen.findByText('Este tablero está vacío')
     ).toBeInTheDocument();
   });
+
+  it.each(['success', 'failure'])(
+    'ignores a late translation %s after the active language changes',
+    async (result) => {
+      const english = await i18n.importTranslation('en-US');
+      let finish;
+      const first = new Promise((resolve, reject) => {
+        finish = () =>
+          result === 'success'
+            ? resolve(english)
+            : reject(new Error('missing'));
+      });
+      jest.spyOn(i18n, 'importTranslation').mockReturnValueOnce(first);
+      const changeLang = jest.fn();
+      const showNotification = jest.fn();
+      const provider = (lang) => (
+        <LanguageProvider
+          lang={lang}
+          changeLang={changeLang}
+          showNotification={showNotification}
+        >
+          <FormattedMessage id="cboard.symbol.yes" />
+        </LanguageProvider>
+      );
+      const { rerender } = render(provider('en-US'));
+      rerender(provider('zh-CN'));
+      expect(await screen.findByText('是的')).toBeInTheDocument();
+
+      await act(async () => finish());
+
+      expect(screen.getByText('是的')).toBeInTheDocument();
+      expect(changeLang).not.toHaveBeenCalled();
+      expect(showNotification).not.toHaveBeenCalled();
+    }
+  );
 
   it('switches to the default language when a translation is missing', async () => {
     const changeLang = jest.fn();

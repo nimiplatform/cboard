@@ -37,17 +37,25 @@ export class LanguageProvider extends Component {
     }
   }
 
+  componentWillUnmount() {
+    this.pendingTranslation = null;
+  }
+
   fetchMessages(lang) {
     const { changeLang, showNotification } = this.props;
 
-    //reset state. This is necessary due that messages is a file import
+    // Voice discovery can change the language while the first import is pending.
     this.setState({ messages: null });
 
-    importTranslation(lang)
+    const request = importTranslation(lang);
+    this.pendingTranslation = request;
+    request
       .then(({ default: messages }) => {
+        if (request !== this.pendingTranslation) return;
         this.setState({ messages });
       })
       .catch(() => {
+        if (request !== this.pendingTranslation) return;
         changeLang(DEFAULT_LANG);
         showNotification(`A ${lang} translation was not found!.
           Go to Settings if you want to change language.`);

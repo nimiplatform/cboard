@@ -82,7 +82,7 @@ describe('SymbolOutput', () => {
     // Symbol images are decorative (alt="").
     expect(
       screen.getAllByAltText('').map((img) => img.getAttribute('src'))
-    ).toEqual(['/symbols/i.svg', '/symbols/want.svg', '/symbols/drink.svg']);
+    ).toEqual(['./symbols/i.svg', './symbols/want.svg', './symbols/drink.svg']);
   });
 
   it('calls onBackspaceClick from the backspace button', async () => {
