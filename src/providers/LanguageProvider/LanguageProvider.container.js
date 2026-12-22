@@ -44,7 +44,7 @@ export class LanguageProvider extends Component {
     this.setState({ messages: null });
 
     importTranslation(lang)
-      .then((messages) => {
+      .then(({ default: messages }) => {
         this.setState({ messages });
       })
       .catch(() => {

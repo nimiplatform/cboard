@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { FormattedMessage } from 'react-intl';
+import { FormattedMessage, injectIntl } from 'react-intl';
 import { Provider } from 'react-redux';
 import { combineReducers, createStore } from 'redux';
 
@@ -11,6 +11,9 @@ import languageProviderReducer from '../LanguageProvider.reducer';
 import notificationsReducer from '../../../components/Notifications/Notifications.reducer';
 import speechProviderReducer from '../../SpeechProvider/SpeechProvider.reducer';
 import { DEFAULT_LANG } from '../../../components/App/App.constants';
+import Tile from '../../../components/Board/Tile';
+import { DEFAULT_BOARDS, resolveTileLabel } from '../../../helpers';
+import * as i18n from '../../../i18n';
 
 function renderLanguageProvider(props) {
   render(
@@ -26,6 +29,38 @@ function renderLanguageProvider(props) {
 }
 
 describe('LanguageProvider', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['en-US', 'yes'],
+    ['zh-CN', '是的']
+  ])(
+    'names a built-in tile from the %s JSON default export',
+    async (lang, label) => {
+      const { default: messages } = await i18n.importTranslation(lang);
+      // Jest also exposes the dotted JSON keys as named exports. Vite does not.
+      jest
+        .spyOn(i18n, 'importTranslation')
+        .mockResolvedValueOnce({ default: messages });
+      const tile = DEFAULT_BOARDS.advanced[0].tiles.find(
+        (item) => item.labelKey === 'cboard.symbol.yes'
+      );
+      const LocalizedTile = injectIntl(({ intl }) => (
+        <Tile>{resolveTileLabel(tile, intl)}</Tile>
+      ));
+
+      render(
+        <LanguageProvider lang={lang}>
+          <LocalizedTile />
+        </LanguageProvider>
+      );
+
+      expect(
+        await screen.findByRole('button', { name: label })
+      ).toHaveTextContent(label);
+    }
+  );
+
   it('renders its children in the active language', async () => {
     renderLanguageProvider();
 
