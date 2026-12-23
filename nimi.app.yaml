@@ -8,10 +8,10 @@ carriers:
 locales:
   en:
     display_name: Cboard AAC
-    summary: Open-source AAC pictogram-to-speech communication board with offline symbols, browser voice fallback, and Nimi AI sentence expansion, board builder, neural voice, and custom pictograms.
+    summary: Build a message with picture tiles on a communication board. Answer a question, open a topic and change the last symbol before sharing your message.
   zh:
     display_name: Cboard 沟通板
-    summary: 开源 AAC 图形辅助沟通板，内置离线符号库与浏览器语音朗读，支持 Nimi AI 自然语句扩展、定制沟通板生成、神经语音合成与自定义图标绘制。
+    summary: 点选沟通板上的图卡来回答问题、表达需要。可进入主题图板，随时撤回最后一个符号。
 surface_tone: auto
 access_mode: guest-preview
 public_slug: cboard
@@ -58,8 +58,79 @@ local_development:
     command: pnpm run dev:web
     local_port: 4420
 metadata:
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: lifestyle
+    secondary_genres:
+      - research-learning
+    tag_ids:
+      - text
+      - image
+      - local-first
+    brand:
+      accent_color: '#5C38C5'
+      surface_tone: light
+    locales:
+      en:
+        tagline: Choose pictures to say what you need
+        highlights:
+          - id: food-tip
+            title: Show your message
+            description: Keep selected pictures together at the top of the board so the person beside you can read them.
+            showcase_id: food
+      zh:
+        tagline: 用图卡说出自己的需要
+        highlights:
+          - id: food-tip
+            title: 让对方看到你的表达
+            description: 选中的图卡集中显示在图板上方，方便身边的人直接看懂你的表达。
+            showcase_id: food
+    media:
+      capsule_wide:
+        default: assets/storefront/wide.png
+        alt:
+          en: Cboard AAC with four tiles showing a smile, a check mark, a heart and a speech bubble
+          zh: Cboard AAC 标志和笑脸、对勾、爱心、对话框四张图卡
+      hero_banner:
+        default: assets/storefront/wide.png
+        alt:
+          en: Cboard AAC with four tiles showing a smile, a check mark, a heart and a speech bubble
+          zh: Cboard AAC 标志和笑脸、对勾、爱心、对话框四张图卡
+        focal_point:
+          x: 0.5
+          y: 0.5
+      showcase:
+        - id: reply
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/reply.png
+          title:
+            en: Give a quick answer
+            zh: 快速回答问题
+          caption:
+            en: Select a tile to put it in the message bar. Backspace removes the last symbol so you can correct a reply.
+            zh: 点选图卡就能把它放进上方的表达栏。想改口时，用退格键移除最后一个符号。
+          alt:
+            en: Sample reply on the Chinese home board with the symbol for yes in the message bar
+            zh: 中文主图板上的示例回答，表达栏显示“是的”图卡
+        - id: food
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/food.png
+          title:
+            en: Express a need
+            zh: 表达具体需要
+          caption:
+            en: Open the Food board and choose a picture for hunger or a particular food. Point to the message bar to show someone your choice.
+            zh: 打开食物图板，选择表示饥饿的图卡或某种食物。指给对方看上方的表达栏，就能传达选择。
+          alt:
+            en: Sample Food board in Chinese with the symbol for I’m hungry selected above the food tiles
+            zh: 中文食物图板上方显示示例短语“我饿了”，下方是各类食物图卡
   release_notes: NIMI_RELEASE_NOTES.md
-  icon: assets/icon.png
+  icon: public/images/pwa/firefox/firefox-marketplace-512-512.png
   homepage_url: https://github.com/nimiplatform/cboard
   support_url: https://github.com/nimiplatform/cboard/issues
 safety_profile:
