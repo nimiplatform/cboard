@@ -1,5 +1,3 @@
-# Cboard AAC 0.1.2 for Nimi
+# Cboard AAC 0.1.3 for Nimi
 
-Cboard keeps your selected speech language as voices load. The Simplified Chinese board now shows the correct labels for soups and “I dislike.”
-
-The Web communication board loads its audio decoder with the current release. Nimi assistance checks the active session before using a connected PC.
+The Simplified Chinese home, Food and Body boards now use clearer labels for everyday choices, including boiled eggs, poultry and body parts. The same labels appear in the message bar when you select a picture.

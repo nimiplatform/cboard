@@ -33,7 +33,21 @@ describe('LanguageProvider', () => {
 
   it.each([
     ['en-US', 'cboard.symbol.yes', 'yes'],
+    ['en-US', 'cboard.symbol.body', 'body'],
+    ['en-US', 'symbol.foodEggs.boiledEgg', 'boiled egg'],
+    ['en-US', 'symbol.foodPoultry.poultry', 'poultry'],
     ['zh-CN', 'cboard.symbol.yes', '是的'],
+    ['zh-CN', 'cboard.symbol.body', '身体'],
+    ['zh-CN', 'cboard.symbol.position', '方位'],
+    ['zh-CN', 'symbol.healthcareBodyParts.back', '背部'],
+    ['zh-CN', 'symbol.healthcareBodyParts.thumb', '拇指'],
+    ['zh-CN', 'symbol.healthcareBodyParts.toeNail', '脚趾甲'],
+    ['zh-CN', 'symbol.foodEggs.boiledEgg', '水煮蛋'],
+    ['zh-CN', 'symbol.foodPoultry.poultry', '禽肉'],
+    ['zh-CN', 'symbol.foodVegetablesAndSalads.vegetables', '蔬菜'],
+    ['zh-CN', 'symbol.foodIngredients.tomatoSauce', '番茄酱'],
+    ['zh-CN', 'symbol.foodMealsAndSnacks.sandwich', '三明治'],
+    ['zh-CN', 'symbol.foodPastasAndRice.noodles', '面条'],
     ['zh-CN', 'cboard.symbol.iDislike', '我不喜欢'],
     ['zh-CN', 'symbol.foodMealsAndSnacks.soup', '汤'],
     ['zh-CN', 'symbol.foodMealsAndSnacks.carrotSoup', '胡萝卜汤'],
@@ -43,7 +57,7 @@ describe('LanguageProvider', () => {
     ['zh-CN', 'symbol.foodMealsAndSnacks.peaSoup', '豌豆汤'],
     ['zh-CN', 'symbol.foodMealsAndSnacks.vegetableSoup', '蔬菜汤']
   ])(
-    'names a built-in tile from the %s JSON default export for %s',
+    'names a built-in tile from the %s locale default export for %s',
     async (lang, labelKey, label) => {
       const { default: messages } = await i18n.importTranslation(lang);
       // Jest also exposes the dotted JSON keys as named exports. Vite does not.

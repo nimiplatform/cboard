@@ -101,6 +101,7 @@ addLocaleData([
 ]);
 
 export async function importTranslation(lang) {
+  if (lang === 'zh-CN') return import('./translations/zh-CN.js');
   return await import(`./translations/${lang}.json`);
 }
 
